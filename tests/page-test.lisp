@@ -76,6 +76,58 @@ under a TESTING block that names it; skip without a build or a browser."
          (format nil "no error in the console and no uncaught exception~@[, but: ~S~]"
                  (page-errors page))))))
 
+(defun closed-port ()
+  "A port of the loopback address where nothing listens any more."
+  (with-small-site (served port) port))
+
+(defun offending-bootstrap (elsewhere)
+  "A flutter_bootstrap.js that does what the policy forbids, an inline script and a request to
+the URL ELSEWHERE, and logs and throws an error."
+  (format nil "var _flutter = {loader: {load() {}}};~%~A
+const inline = document.createElement('script');
+inline.textContent = 'window.inlineRan = true;';
+document.head.appendChild(inline);
+fetch('~A').catch(() => {});
+console.error('logged on purpose');
+setTimeout(() => { throw new Error('thrown on purpose'); }, 0);~%"
+          *bootstrap-text* elsewhere))
+
+(deftest what-a-page-does-wrong-is-seen
+  ;; The control of the two tests above: a small page under the same headers that breaks the
+  ;; policy. What it asks for is a closed port of this machine.
+  (with-installed-browsers (browsers)
+    (dolist (executable browsers)
+      (testing (pathname-name executable)
+        (let ((elsewhere (format nil "http://127.0.0.1:~D/elsewhere.json" (closed-port)))
+              (problems nil))
+          (with-small-build (build :bootstrap (offending-bootstrap elsewhere))
+            (with-gallery-run (run endpoint :counter)
+              (handler-bind ((ufl:web-build-not-self-contained
+                               (lambda (condition)
+                                 (setf problems (ufl:web-build-not-self-contained-problems
+                                                 condition))
+                                 (continue condition))))
+                (ufl:with-served-shell (served endpoint :build build)
+                  (ok (equal (list elsewhere) problems) "the check of the build sees the address")
+                  (call-with-served-page
+                   served run endpoint executable
+                   (lambda (page)
+                     (flet ((seen-p (&rest texts)
+                              (page-until page
+                                          (lambda ()
+                                            (some (lambda (entry)
+                                                    (every (lambda (text)
+                                                             (search text (format nil "~{~A~^ ~}" entry)))
+                                                           texts))
+                                                  (page-errors page)))
+                                          :timeout 10)))
+                       (ok (seen-p "script-src" "inline") "an inline script")
+                       (ok (seen-p "connect-src" elsewhere) "a request to another origin")
+                       (ok (seen-p "logged on purpose") "console.error")
+                       (ok (seen-p "exception" "thrown on purpose") "an uncaught exception")
+                       (ok (equal "undefined" (page-js page "typeof window.inlineRan"))
+                           "the inline script did not run")))))))))))))
+
 (deftest a-click-reaches-the-run-and-comes-back
   (for-each-browser
    :counter
@@ -146,6 +198,9 @@ under a TESTING block that names it; skip without a build or a browser."
          (ok (not (search *page-token* (page-text page))) "the page does not show the token")
          (ok (notany (lambda (url) (search *page-token* url)) (page-requests page))
              "no URL the page asked for holds the token")
+         (ok (and (notany (lambda (entry) (search *page-token* (second entry))) (page-console page))
+                  (notany (lambda (text) (search *page-token* text)) (page-exceptions page)))
+             "nothing the page logged or threw holds the token")
          (ok (equal (page-origin page) (page-js page "location.href"))
              "nor does the page's address")
          (ok (equal "[[],[],\"\"]"
@@ -160,12 +215,28 @@ under a TESTING block that names it; skip without a build or a browser."
   (with-page-prerequisites (build browsers)
     (dolist (executable browsers)
       (testing (pathname-name executable)
-        (setf *last-browser-process* nil)
+        (setf *last-browser-process* nil
+              *last-browser-profile* nil)
         (let ((port nil))
           (call-with-page :counter executable
                           (lambda (page)
                             (setf port (port-of (page-served page)))
                             (ok (process:alive-p *last-browser-process*)
-                                "the browser runs while the page is open")))
+                                "the browser runs while the page is open")
+                            (ok (uiop:directory-exists-p *last-browser-profile*)
+                                "in a profile of its own")))
           (ok (not (process:alive-p *last-browser-process*)) "the browser has ended")
+          (ok (not (uiop:directory-exists-p *last-browser-profile*)) "its profile is removed")
           (ok (not (serving-p port)) "and the listener is stopped"))))))
+
+(deftest without-a-browser-the-page-tests-say-so
+  ;; Each on a report of its own, with no browser to find.
+  (let ((browser:*browser-executable-candidates* '())
+        (browser:*browser-executable-names* '()))
+    (ok (null (installed-browsers)))
+    (dolist (name '(what-a-page-does-wrong-is-seen the-page-attaches-by-itself))
+      (when (or (eq name 'what-a-page-does-wrong-is-seen) (ufl:find-web-build))
+        (let ((report (with-output-to-string (rove:*report-stream*)
+                        (rove:run-test name :style :spec))))
+          (ok (search "- no Chrome, Chromium or Edge" report)
+              (format nil "~(~A~) is reported as skipped" name)))))))

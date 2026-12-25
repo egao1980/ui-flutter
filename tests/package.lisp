@@ -452,17 +452,21 @@ what FIND-BROWSER-EXECUTABLE finds first, then every candidate path that is ther
           (push file found))))
     (nreverse found)))
 
+(defmacro with-installed-browsers ((browsers) &body body)
+  "BODY with BROWSERS, the installed ones. Without one the test is skipped, and says why."
+  `(let ((,browsers (installed-browsers)))
+     (if (null ,browsers)
+         (skip "no Chrome, Chromium or Edge on this machine (browser-protocol finds none)")
+         (progn ,@body))))
+
 (defmacro with-page-prerequisites ((build browsers) &body body)
   "BODY with BUILD, the web build of the shell, and BROWSERS, the installed ones. Without
 either the test is skipped, and says why."
-  `(let ((,build (ufl:find-web-build))
-         (,browsers (installed-browsers)))
-     (declare (ignorable ,build ,browsers))
-     (cond ((null ,build)
-            (skip "no web build of the shell: run flutter build web --release --no-web-resources-cdn in app/, or set ui-flutter:*web-build*"))
-           ((null ,browsers)
-            (skip "no Chrome, Chromium or Edge on this machine (browser-protocol finds none)"))
-           (t ,@body))))
+  `(let ((,build (ufl:find-web-build)))
+     (declare (ignorable ,build))
+     (if (null ,build)
+         (skip "no web build of the shell: run flutter build web --release --no-web-resources-cdn in app/, or set ui-flutter:*web-build*")
+         (with-installed-browsers (,browsers) ,@body))))
 
 (defstruct page
   browser executable run endpoint served
@@ -472,6 +476,9 @@ either the test is skipped, and says why."
 
 (defvar *last-browser-process* nil
   "The process of the browser the last CALL-WITH-PAGE started.")
+
+(defvar *last-browser-profile* nil
+  "The profile directory of that browser.")
 
 (defun watch-page (page)
   "Collect what the page asks for, what it logs and what it throws."
@@ -503,8 +510,23 @@ either the test is skipped, and says why."
                                     (page-console page)))))
     (browser:on-cdp-event b "Runtime.exceptionThrown"
                           (lambda (params)
-                            (push (gethash "text" (gethash "exceptionDetails" params))
-                                  (page-exceptions page))))))
+                            (let* ((details (gethash "exceptionDetails" params))
+                                   (exception (gethash "exception" details)))
+                              (push (format nil "~A~@[ ~A~]" (gethash "text" details)
+                                            (and exception (gethash "description" exception)))
+                                    (page-exceptions page)))))))
+
+(defun call-with-served-page (served run endpoint executable function)
+  "Call FUNCTION with a PAGE: the page of SERVED, behind which is ENDPOINT of RUN, open in the
+browser EXECUTABLE, headless, which is closed at the end."
+  (browser:with-browser (b :executable executable :timeout 30)
+    (setf *last-browser-process* (browser:chrome-browser-process b)
+          *last-browser-profile* (browser:chrome-browser-profile b))
+    (let ((page (make-page :browser b :executable executable :run run
+                           :endpoint endpoint :served served)))
+      (watch-page page)
+      (browser:navigate b (ufl:served-shell-url served))
+      (funcall function page))))
 
 (defun call-with-page (program executable function &rest endpoint-options)
   "Call FUNCTION with a PAGE: the gallery's PROGRAM on a run of this thread, served with
@@ -513,13 +535,7 @@ browser is closed, the listener stopped and the run stopped, whatever FUNCTION d
   (apply #'call-with-gallery-run program
          (lambda (run endpoint)
            (ufl:with-served-shell (served endpoint)
-             (browser:with-browser (b :executable executable :timeout 30)
-               (setf *last-browser-process* (browser:chrome-browser-process b))
-               (let ((page (make-page :browser b :executable executable :run run
-                                      :endpoint endpoint :served served)))
-                 (watch-page page)
-                 (browser:navigate b (ufl:served-shell-url served))
-                 (funcall function page)))))
+             (call-with-served-page served run endpoint executable function)))
          endpoint-options))
 
 (defun page-until (page predicate &key (timeout 30))
