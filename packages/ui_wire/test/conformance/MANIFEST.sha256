@@ -1,0 +1,18 @@
+# Copied from egao1980/ui-wire 0.1.0, tests/conformance/, commit d0b96be804ea2f08714115a05d711366d556a08d.
+# sha256  path (LF line ends). The Lisp side holds these against the installed ui-wire.
+c7ea9308e22859969dba418e0c0923a96732eb611461a240aced9b5983bd1624  protocol.json
+c9ba8a19f431d186a11862f54a77611817e81a46890f92863ee09c8f8c4adec6  view/away-outbox.json
+b3191f15c5b4e72f0a02bbe681711ad54901555740b45fb157f481b85c8c8fe5  view/connecting-drop.json
+abe00a2a73a7cc40fb4a98e02953ddb7cc3fd17d46317708491fb1c89f3c0614  view/end.json
+22111bca6c0af23e6fd8c7a7c83963b072fe6c42b3974065a529d1651f58a3da  view/fire-ack.json
+3d1892cc9202d5224a7e85ab29b673ccfe6bab7df76fbc36af2d9c4e7b245eee  view/gap-resync.json
+a2bf5402052daed6a38868a7d16479a93b982edcc4fa4643f510e0d673bc0ed0  view/held-set.json
+53c53d2a27e822ade3c3ea2d1e26c79fb5706b30e6de1b0e6338dc521f737d9f  view/hello.json
+856390fdf9851c64b0598c01cf714e293f2429e2a7cd187f7d25a4b072633976  view/link-detached.json
+261f97c12de8ba8d7c330f546e82b29d622657f2c0b20b40b1707894839622cd  view/new-run.json
+c754b5b2fc78335197f67f8449513c7ea30a107c474a433c2e68a1021982867f  view/no-echo.json
+bee7939c7eea1d913aece731a6402b0b642a94ffccfd71d0c9aa81f2a1be6e50  view/refused-version.json
+f121f82d104a57346b5faf1613268c2120053e6d3e791785574ec1abfccdb44e  view/reports.json
+849c4047a3ec8186940d67570d46b869a90e6750f5c27fd335ab1680f51088a5  view/return-replay.json
+fb0159909493e57fb8a60cb31a82b70fa0a2a198e6ec583e1612cbd7767aea07  view/tree-then-ops.json
+7a427714bd53074595ebe457e1b5472540f6561cc7dcd081841b92e0819b23f8  view/unknown-message.json
