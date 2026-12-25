@@ -115,6 +115,10 @@ void main() {
       await waitFor(tester, find.text('Saved Grace, 36, on, green'));
 
       // An empty field is "", an unchecked box is not in the plist.
+      // The menu took the focus, and enterText does not ask for it again in
+      // the field it used last.
+      await tester.tap(age);
+      await tester.pump();
       await tester.enterText(age, '');
       await tester.tap(find.byType(Checkbox));
       await tapSave(tester);
