@@ -26,6 +26,18 @@ is no designator or no such file is there."
          (not (wild-pathname-p pathname))
          (uiop:file-exists-p pathname))))
 
+(defun directory-designated (designator)
+  "DESIGNATOR (a pathname or a native namestring, with or without the last slash) as a
+directory pathname, there or not; NIL when it is no designator of one directory."
+  (let ((pathname (typecase designator
+                    (pathname designator)
+                    (string (and (plusp (length designator))
+                                 (uiop:parse-native-namestring designator
+                                                               :ensure-directory t))))))
+    (and pathname
+         (not (wild-pathname-p pathname))
+         (uiop:ensure-directory-pathname pathname))))
+
 (defun search-path ()
   "The directories of PATH, in order."
   (loop for entry in (uiop:split-string (or (process-protocol:environment-variable "PATH") "")

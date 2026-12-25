@@ -346,14 +346,14 @@ packages:
       path: "../packages/ui_flutter"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.2.0"
   ui_wire:
     dependency: "direct main"
     description:
       path: "../packages/ui_wire"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.2.0"
   url_launcher:
     dependency: transitive
     description:

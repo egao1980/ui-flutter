@@ -25,11 +25,16 @@ the name of the tool.")
 
 (define-condition shell-not-found (tool-not-found)
   ((cause :initarg :cause :initform nil :reader shell-not-found-cause
-          :documentation "What process-protocol signalled, or NIL when there is no file."))
-  (:documentation "The program of LAUNCH-SHELL is not there, or is there and is no program: then
-CAUSE says why it did not start. Restart USE-VALUE: another executable.")
+          :documentation "What process-protocol signalled, or NIL when there is no file.")
+   (target :initarg :target :initform :desktop :reader shell-not-found-target
+           :documentation "The target of the launch: whether a shell or an opener was looked for."))
+  (:documentation "The program of LAUNCH-SHELL (the shell, or with :TARGET :WEB the opener of URLs)
+is not there, or is there and is no program: then CAUSE says why it did not start. Restart
+USE-VALUE: another executable.")
   (:report (lambda (condition stream)
-             (format stream "There is no shell at ~A.~@[ It did not start: ~A~] Build it (flutter build windows, in app/), or set *SHELL-EXECUTABLE*."
+             (format stream (if (eq (shell-not-found-target condition) :web)
+                                "An opener of URLs was not found: ~A.~@[ It did not start: ~A~] Set *URL-OPENER* to the program that opens a URL in the browser."
+                                "There is no shell at ~A.~@[ It did not start: ~A~] Build it (flutter build windows, in app/), or set *SHELL-EXECUTABLE*.")
                      (tool-not-found-name condition)
                      (shell-not-found-cause condition)))))
 
@@ -101,13 +106,13 @@ after it was killed. Restart CONTINUE: kill it again and wait as long again.")
 (define-condition shell-url-error (ui-flutter-error)
   ((url :initarg :url :reader shell-url-error-url))
   (:documentation "URL is none a shell is started on. Restart USE-VALUE: another URL.")
-  (:report "The URL of a shell is a string that begins with ws:// or wss://, names a host, and has no query, no fragment, no user info (no ?, # or @) and no control character."))
+  (:report "The URL of a shell is a string that begins with ws:// or wss:// (of a page, for the target :WEB: http:// or https://), names a host, has no query, no fragment and no user info (no ?, # or @), and is written in the ASCII characters of a URL: no space, no quote, no backslash, no & and no % but before two hex digits. A host in another script is given in its xn-- form."))
 
 (define-condition shell-target-not-built (ui-flutter-error)
   ((target :initarg :target :reader shell-target-not-built-target))
   (:documentation "TARGET is no target LAUNCH-SHELL can start.")
   (:report (lambda (condition stream)
-             (format stream "The target ~S is not built; :DESKTOP is."
+             (format stream "The target ~S is not built; :DESKTOP and :WEB are."
                      (shell-target-not-built-target condition)))))
 
 (define-condition shell-token-error (ui-flutter-error)
@@ -123,3 +128,36 @@ was killed.")
   (:report (lambda (condition stream)
              (format stream "The shell did not read its token within ~A second~:P."
                      (shell-token-timeout-seconds condition)))))
+
+(define-condition shell-option-error (ui-flutter-error)
+  ((option :initarg :option :reader shell-option-error-option)
+   (target :initarg :target :reader shell-option-error-target))
+  (:documentation "TARGET takes no OPTION (:TOKEN or :PRINCIPAL): the page of a web shell gets
+nothing but its URL. Knows the option's name and not its value. Restart CONTINUE: launch
+without it.")
+  (:report (lambda (condition stream)
+             (format stream "The target ~S takes no ~S: all it is given is a URL, which is no place for one."
+                     (shell-option-error-target condition)
+                     (shell-option-error-option condition)))))
+
+;;; ---- The web build ----
+
+(define-condition web-build-error (ui-flutter-error)
+  ((directory :initarg :directory :reader web-build-error-directory))
+  (:documentation "DIRECTORY is no web build SERVE-SHELL serves as it is."))
+
+(define-condition web-build-not-found (web-build-error) ()
+  (:documentation "There is no build: DIRECTORY, what was given, is NIL, no directory, or holds no
+index.html. Restart USE-VALUE: another directory.")
+  (:report (lambda (condition stream)
+             (format stream "There is no web build of the shell~@[ in ~A~]. Build it (flutter build web --release --no-web-resources-cdn, in app/), or set *WEB-BUILD*."
+                     (web-build-error-directory condition)))))
+
+(define-condition web-build-not-self-contained (web-build-error)
+  ((problems :initarg :problems :reader web-build-not-self-contained-problems))
+  (:documentation "The build in DIRECTORY is half a build, or one that asks a CDN. PROBLEMS: what
+WEB-BUILD-PROBLEMS found. Restart CONTINUE: serve it anyway.")
+  (:report (lambda (condition stream)
+             (format stream "The web build in ~A is not self-contained (~{~A~^, ~}). Build it with flutter build web --release --no-web-resources-cdn."
+                     (web-build-error-directory condition)
+                     (web-build-not-self-contained-problems condition)))))

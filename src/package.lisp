@@ -2,8 +2,9 @@
   (:use #:cl)
   (:nicknames #:stack-ui-flutter)
   (:documentation "The Lisp side of the Flutter view end (slice UFL): the golden sessions, the
-conformance harness that puts the Dart end under ui-wire's player, and the launcher of the
-desktop shell. Contract: cl-stack docs/capabilities/ui.md, section UFL Lisp side contract.")
+conformance harness that puts the Dart end under ui-wire's player, the launcher of the
+desktop shell, and the web shell served beside the wire. Contract: cl-stack
+docs/capabilities/ui.md, sections UFL Lisp side contract and UFL web shell contract.")
   (:export
    ;; the toolchain
    #:*flutter-root* #:find-dart #:find-flutter
@@ -21,6 +22,13 @@ desktop shell. Contract: cl-stack docs/capabilities/ui.md, section UFL Lisp side
    #:*shell-executable* #:find-shell #:launch-shell
    #:shell #:shell-url #:shell-command #:shell-principal #:shell-process
    #:shell-alive-p #:shell-exit-code #:shell-wait #:stop-shell
+   ;; the web shell (0.2.0)
+   #:*web-build* #:find-web-build #:web-build-problems
+   #:serve-shell #:stop-served-shell #:with-served-shell
+   #:served-shell #:served-shell-listener #:served-shell-build
+   #:served-shell-url #:served-shell-wire-url #:served-shell-running-p
+   #:shell-cache-control #:*shell-content-security-policy*
+   #:*url-opener* #:find-url-opener
    ;; conditions
    #:ui-flutter-error
    #:tool-not-found #:tool-not-found-name #:dart-not-found
@@ -35,4 +43,8 @@ desktop shell. Contract: cl-stack docs/capabilities/ui.md, section UFL Lisp side
    #:harness-not-stopped
    #:shell-url-error #:shell-url-error-url
    #:shell-target-not-built #:shell-target-not-built-target
-   #:shell-token-timeout #:shell-token-timeout-seconds))
+   #:shell-token-timeout #:shell-token-timeout-seconds
+   #:shell-option-error #:shell-option-error-option #:shell-option-error-target
+   #:web-build-error #:web-build-error-directory
+   #:web-build-not-found
+   #:web-build-not-self-contained #:web-build-not-self-contained-problems))

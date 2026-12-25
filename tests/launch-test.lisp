@@ -163,7 +163,7 @@
         (dolist (text (list (shown 'ufl:shell-not-found *url* :executable "/no/such/shell.exe")
                             (shown 'ufl:shell-url-error "http://h/ws" :executable command)
                             (shown 'ufl:shell-target-not-built *url* :executable command
-                                                                     :target :web)))
+                                                                     :target :android)))
           (ok (stringp text))
           #+sbcl (ok (search "LAUNCH-SHELL" text) "the frame of launch-shell is in the backtrace")
           (ok (not (search *token* text)) "the token is not"))
@@ -308,13 +308,297 @@
   (with-shell-stand-in (command record)
     (let ((seen nil))
       (ok (eq :not-built
-              (handler-case (ufl:launch-shell *url* :executable command :target :web)
+              (handler-case (ufl:launch-shell *url* :executable command :target :android)
                 (ufl:shell-target-not-built (condition)
                   (setf seen (ufl:shell-target-not-built-target condition))
                   :not-built))))
-      (ok (eq :web seen))
+      (ok (eq :android seen))
       (ok (null (record-lines record)) "nothing was started"))
     (let ((shell (ufl:launch-shell *url* :executable command :target :desktop)))
       (unwind-protect (ok (eql 0 (ufl:shell-wait shell :timeout 60)) ":desktop is the default")
         (stopped shell)))
     (ok (subtypep 'ufl:shell-target-not-built 'ufl:ui-flutter-error))))
+
+;;; :target :web (0.2.0): the page of a served shell in the user's own browser. The
+;;; program is the system's opener of URLs; here the stand-in records what it is given.
+
+(defparameter *page-url* "http://127.0.0.1:7000/")
+
+(deftest the-web-target-opens-the-page
+  (with-shell-stand-in (command record)
+    (let ((shell (ufl:launch-shell *page-url* :target :web :executable command)))
+      (unwind-protect
+           (progn
+             (ok (eql 0 (ufl:shell-wait shell :timeout 60)))
+             (let ((lines (record-lines record)))
+               (ok (equal (list *page-url*) (lines-of "arg:" lines))
+                   "the opener is given the URL of the page and nothing else")
+               (ok (null (lines-of "stdin:" lines)) "nothing is written to it")
+               (ok (equal "end" (first (last lines))) "its input is closed"))
+             (ok (equal *page-url* (ufl:shell-url shell)))
+             (ok (equal (append command (list *page-url*)) (ufl:shell-command shell)))
+             (ok (null (ufl:shell-principal shell))))
+        (stopped shell)))))
+
+(deftest the-web-target-takes-no-token-and-no-principal
+  ;; A browser has no standard input, and a URL is no place for either.
+  (with-shell-stand-in (command record)
+    (flet ((refused (&rest options)
+             (handler-case (progn (setf *sink* (apply #'ufl:launch-shell *page-url*
+                                                      :target :web :executable command
+                                                      options))
+                             :launched)
+               (ufl:shell-option-error (condition)
+                 (list (ufl:shell-option-error-option condition)
+                       (ufl:shell-option-error-target condition)
+                       (princ-to-string condition))))))
+      (let ((answer (refused :token *token*)))
+        (ok (equal '(:token :web) (subseq answer 0 2)))
+        (ok (not (search *token* (third answer))) "the report does not show the token"))
+      (ok (equal '(:token :web) (subseq (refused :token (lambda () *token*)) 0 2))
+          "a function is a token too, and is not called")
+      (ok (equal '(:principal :web) (subseq (refused :principal "Ada") 0 2))))
+    (ok (null (record-lines record)) "nothing was started")
+    (let ((shell (handler-bind ((ufl:shell-option-error #'continue))
+                   (ufl:launch-shell *page-url* :target :web :executable command
+                                                :token *token* :principal "Ada"))))
+      (unwind-protect
+           (progn
+             (ok (eql 0 (ufl:shell-wait shell :timeout 60)))
+             (let ((lines (record-lines record)))
+               (ok (equal (list *page-url*) (lines-of "arg:" lines))
+                   "continue opens the page without them")
+               (ok (null (lines-of "stdin:" lines)))
+               (ok (notany (lambda (line) (search *token* line)) lines)))
+             (ok (null (ufl:shell-principal shell))))
+        (stopped shell)))
+    (ok (subtypep 'ufl:shell-option-error 'ufl:ui-flutter-error))))
+
+(deftest a-url-that-is-no-page
+  (with-shell-stand-in (command record)
+    (dolist (url (list *url*
+                       "wss://127.0.0.1:7000/ws"
+                       (format nil "~A?token=~A" *page-url* *token*)
+                       (format nil "~A#~A" *page-url* *token*)
+                       (format nil "http://ada:~A@127.0.0.1:7000/" *token*)
+                       "http:///index.html"
+                       (format nil "http://127.0.0.1:7000/~C" (code-char 10))
+                       "file:///C:/index.html"
+                       ""
+                       nil))
+      (ok (signals (setf *sink* (ufl:launch-shell url :target :web :executable command))
+                   'ufl:shell-url-error)
+          (format nil "~S" url)))
+    (ok (null (record-lines record)) "nothing was started")
+    (let* ((seen nil)
+           (shell (handler-bind ((ufl:shell-url-error
+                                   (lambda (condition)
+                                     (setf seen (ufl:shell-url-error-url condition))
+                                     (use-value "https://shell.example/" condition))))
+                    (ufl:launch-shell *url* :target :web :executable command))))
+      (unwind-protect
+           (progn
+             (ok (equal *url* seen) "the wire's URL is not the page's")
+             (ok (equal "https://shell.example/" (ufl:shell-url shell))
+                 "use-value gives another URL; https is taken")
+             (ok (eql 0 (ufl:shell-wait shell :timeout 60))))
+        (stopped shell)))))
+
+(defun urls-with-verdict (verdict scheme target rests)
+  "Those of RESTS that LAUNCH-SHELL for TARGET finds, after SCHEME, to be VERDICT: :REFUSED
+(SHELL-URL-ERROR) or :TAKEN, when it gets as far as the program, which is not there, so that
+nothing starts."
+  (remove verdict rests
+          :test-not #'eq
+          :key (lambda (rest)
+                 (handler-case (ufl:launch-shell (format nil "~A://~A" scheme rest)
+                                                 :target target
+                                                 :executable "/no/such/place/opener")
+                   (ufl:shell-url-error () :refused)
+                   (ufl:shell-not-found () :taken)))))
+
+(deftest a-url-that-would-be-quoted-is-no-page
+  ;; rundll32 hands on the rest of its command line as it stands: with a character that has
+  ;; to be quoted there, what it opens is not the URL that was checked.
+  (loop for (target scheme) in '((:web "http") (:web "https") (:desktop "ws") (:desktop "wss"))
+        do (flet ((taken (&rest rests) (urls-with-verdict :taken scheme target rests)))
+             (testing (format nil "~A, ~A" target scheme)
+               (ok (null (taken "127.0.0.1:8080/a b\" --incognito \"x"
+                                "127.0.0.1:8080/%TEMP%&calc|x^y"
+                                "a\\b/c" "h/\\..\\..\\x"))
+                   "the URLs of the review")
+               (ok (null (taken " /x" "  " "%20/x" "/x" ":80/" "" "." "[]/x" "[::1/x" "[::1]x/"))
+                   "no host, or none but blanks")
+               (ok (null (taken (format nil "h~C.example/" (code-char #x202E))
+                                (format nil "b~Ccher.example/" (code-char 252))
+                                (format nil "h/~C" (code-char 233))
+                                (format nil "h/~C" (code-char #x661))))
+                   "a character that is not ASCII")
+               (ok (null (taken "h/a b" "h/\"" "h/'" "h/\\" "h/^" "h/|" "h/&" "h/<" "h/>" "h/`"
+                                "h/{" "h/}"))
+                   "a character a command line has a use for")
+               (ok (null (taken "h/%" "h/%4" "h/%zz" "h/%PATH%")) "a % that is no escape")
+               (ok (null (urls-with-verdict
+                          :refused scheme target
+                          '("127.0.0.1:8080/" "127.0.0.1:8080" "localhost" "[::1]:8080/ws" "[::1]"
+                            "shell.example/a/b.html" "xn--bcher-kva.example/" "h/%C3%A9%20x"
+                            "h/-._~!$()*+,;=:")))
+                   "what is a URL is taken")))))
+
+(deftest the-opener-of-urls
+  (let* ((ufl:*url-opener* nil)
+         (opener (ufl:find-url-opener)))
+    (ok (and (consp opener)
+             (every (lambda (word) (and (stringp word) (plusp (length word)))) opener))
+        "this system's program for opening a URL, as a command"))
+  (let ((ufl:*url-opener* "my-browser"))
+    (ok (equal '("my-browser") (ufl:find-url-opener)) "the variable, a string"))
+  (let ((ufl:*url-opener* '("my-browser" "--new-window")))
+    (ok (equal '("my-browser" "--new-window") (ufl:find-url-opener))
+        "the variable, a program and leading arguments"))
+  (with-shell-stand-in (command record)
+    (let* ((ufl:*url-opener* command)
+           (shell (ufl:launch-shell *page-url* :target :web)))
+      (unwind-protect
+           (progn
+             (ok (eql 0 (ufl:shell-wait shell :timeout 60)))
+             (ok (equal (list *page-url*) (lines-of "arg:" (record-lines record)))
+                 "without :executable the web target starts the opener"))
+        (stopped shell)))))
+
+(deftest an-opener-found-on-path
+  ;; A program every system of its kind has, that ends at once whatever it is given.
+  (let ((name (if (uiop:os-windows-p) "hostname.exe" "true"))
+        (missing "ui-flutter-no-such-opener.exe"))
+    (let ((shell (ufl:launch-shell *page-url* :target :web :executable name)))
+      (unwind-protect
+           (progn
+             (ok (equal (list name *page-url*) (ufl:shell-command shell)))
+             (ok (integerp (ufl:shell-wait shell :timeout 60)) "a bare name on PATH is started"))
+        (stopped shell)))
+    (ok (signals (setf *sink* (ufl:launch-shell *page-url* :target :web :executable missing))
+                 'ufl:shell-not-found)
+        "one that is not there")
+    (let* ((seen nil)
+           (shell (handler-bind ((ufl:shell-not-found
+                                   (lambda (condition)
+                                     (setf seen (ufl:tool-not-found-name condition))
+                                     (use-value name condition))))
+                    (ufl:launch-shell *page-url* :target :web :executable missing))))
+      (unwind-protect
+           (progn
+             (ok (equal missing seen) "the condition names it")
+             (ok (equal (list name *page-url*) (ufl:shell-command shell))
+                 "use-value gives another opener")
+             (ok (integerp (ufl:shell-wait shell :timeout 60))))
+        (stopped shell)))
+    (ok (signals (setf *sink* (ufl:launch-shell *url* :executable name)) 'ufl:shell-not-found)
+        "the desktop shell is a file, never a name on PATH")))
+
+(deftest an-opener-given-as-a-file-is-no-name-on-path
+  (let ((name (if (uiop:os-windows-p) "hostname.exe" "true")))
+    (flet ((started-p (opener)
+             (let ((ufl:*url-opener* opener))
+               (handler-case (progn (stopped (ufl:launch-shell *page-url* :target :web)) t)
+                 (ufl:shell-not-found () nil)))))
+      (ok (started-p name) "the string is a name on PATH")
+      (ok (not (started-p (uiop:parse-native-namestring name))) "the pathname is a file")
+      (ok (not (started-p (list (uiop:parse-native-namestring name) "--flag")))
+          "also with arguments")
+      (ok (not (started-p (format nil "./~A" name))) "a string with a directory is a file")
+      (ok (not (started-p (uiop:parse-native-namestring (format nil "no-such-place/~A" name)))))
+      (ok (signals (setf *sink* (ufl:launch-shell
+                                 *page-url* :target :web
+                                 :executable (uiop:parse-native-namestring name)))
+                   'ufl:shell-not-found)
+          ":executable says the same"))))
+
+(deftest a-relative-opener-is-the-file-that-was-found
+  ;; What is checked against *DEFAULT-PATHNAME-DEFAULTS* is what starts, whatever directory
+  ;; the process is in.
+  (with-shell-stand-in (command record)
+    (let* ((file (uiop:parse-native-namestring (first command)))
+           (*default-pathname-defaults* (uiop:pathname-parent-directory-pathname file))
+           (relative (uiop:enough-pathname file *default-pathname-defaults*)))
+      (ok (uiop:relative-pathname-p relative))
+      (dolist (program (list relative (uiop:native-namestring relative)))
+        (testing (format nil "~S" program)
+          (flet ((check (shell)
+                   (unwind-protect
+                        (let ((started (first (ufl:shell-command shell))))
+                          (ok (uiop:absolute-pathname-p (uiop:parse-native-namestring started))
+                              "the command names the file from the root")
+                          (ok (equal (truename file) (probe-file (uiop:parse-native-namestring
+                                                                  started))))
+                          (ok (eql 0 (ufl:shell-wait shell :timeout 60)))
+                          (ok (equal (list *page-url*) (lines-of "arg:" (record-lines record)))))
+                     (stopped shell))))
+            (check (ufl:launch-shell *page-url* :target :web
+                                                :executable (cons program (rest command))))
+            (let ((ufl:*url-opener* (cons program (rest command))))
+              (check (ufl:launch-shell *page-url* :target :web)))))))))
+
+(deftest an-opener-that-is-not-there-is-no-shell
+  (dolist (executable (list "ui-flutter-no-such-opener.exe" "/no/such/place/opener" nil))
+    (let ((text (handler-case (ufl:launch-shell *page-url* :target :web :executable executable)
+                  (ufl:shell-not-found (condition) (princ-to-string condition)))))
+      (testing (format nil "~S" executable)
+        (ok (search "opener of URLs was not found" text))
+        (ok (search "*url-opener*" text :test #'char-equal) "what to set")
+        (ok (not (search "flutter build" text)) "nothing about building a shell")
+        (ok (not (search "*shell-executable*" text :test #'char-equal)))))))
+
+(defun beside (record suffix)
+  "The pathname of the file the stand-in opener with RECORD knows as RECORD and SUFFIX."
+  (uiop:parse-native-namestring
+   (concatenate 'string (uiop:native-namestring record) suffix)))
+
+(defun wait-until (predicate seconds)
+  "The value of PREDICATE once it is true, or NIL after SECONDS."
+  (loop with end = (+ (get-internal-real-time) (* seconds internal-time-units-per-second))
+        thereis (funcall predicate)
+        until (> (get-internal-real-time) end)
+        do (sleep 0.05)))
+
+(defun child-alive-p (record &key (seconds 5))
+  "True when the process the stand-in opener with RECORD started takes a ping within SECONDS."
+  (let ((ping (beside record ".ping")))
+    (write-octets ping (ascii-octets "ping"))
+    (wait-until (lambda () (not (uiop:file-exists-p ping))) seconds)))
+
+(defun release-opener (record)
+  "Let the stand-in opener with RECORD and its child end."
+  (write-octets (beside record ".stop") (ascii-octets "stop")))
+
+(defmacro with-opened-page ((shell record role) &body body)
+  "BODY with SHELL, the page opened with the stand-in opener in ROLE, and its RECORD. At the end
+the opener and the process it started are told to end and waited for."
+  (let ((command (gensym "COMMAND")))
+    `(with-fixtures ((,record shell-record))
+       (with-stand-in (,command "opener" (uiop:native-namestring ,record) ,role)
+         (let ((,shell (ufl:launch-shell *page-url* :target :web :executable ,command)))
+           (unwind-protect (progn ,@body)
+             (release-opener ,record)
+             (ufl:shell-wait ,shell :timeout 30)
+             (wait-until (lambda () (uiop:file-exists-p (beside ,record ".ended"))) 30)
+             (dolist (suffix '(".stop" ".ping" ".ended"))
+               (uiop:delete-file-if-exists (beside ,record suffix)))))))))
+
+(deftest stopping-a-page-kills-no-opener
+  (with-opened-page (shell record "stay")
+    (ok (child-alive-p record :seconds 30) "the opener has started a process")
+    (multiple-value-bind (code seconds)
+        (seconds (lambda () (ufl:stop-shell shell :timeout 1)))
+      (ok (null code) "an opener that outlives the wait has no exit code")
+      (ok (< seconds 20)))
+    (ok (ufl:shell-alive-p shell) "it runs on")
+    (ok (null (ufl:shell-exit-code shell)))
+    (ok (child-alive-p record) "and so does what it started")
+    (release-opener record)
+    (ok (eql 5 (ufl:stop-shell shell :timeout 30)) "it ended by itself: its own exit code")))
+
+(deftest stopping-a-page-kills-no-browser
+  (with-opened-page (shell record "leave")
+    (ok (eql 0 (ufl:stop-shell shell :timeout 60)) "an opener that hands the URL on and ends")
+    (ok (eql 0 (ufl:stop-shell shell)) "stopping twice is the same")
+    (ok (child-alive-p record :seconds 30) "what it started runs on")))
