@@ -28,7 +28,8 @@
                (:file "tools")
                (:file "golden")
                (:file "harness")
-               (:file "launch"))
+               (:file "launch")
+               (:file "web"))
   :in-order-to ((test-op (test-op "ui-flutter/tests"))))
 
 ;;; The contract of the Lisp side (cl-stack ui.md, "UFL Lisp side contract").

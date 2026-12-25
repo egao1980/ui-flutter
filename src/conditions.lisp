@@ -123,3 +123,36 @@ was killed.")
   (:report (lambda (condition stream)
              (format stream "The shell did not read its token within ~A second~:P."
                      (shell-token-timeout-seconds condition)))))
+
+(define-condition shell-option-error (ui-flutter-error)
+  ((option :initarg :option :reader shell-option-error-option)
+   (target :initarg :target :reader shell-option-error-target))
+  (:documentation "TARGET takes no OPTION (:TOKEN or :PRINCIPAL): the page of a web shell gets
+nothing but its URL. Knows the option's name and not its value. Restart CONTINUE: launch
+without it.")
+  (:report (lambda (condition stream)
+             (format stream "The target ~S takes no ~S: all it is given is a URL, which is no place for one."
+                     (shell-option-error-target condition)
+                     (shell-option-error-option condition)))))
+
+;;; ---- The web build ----
+
+(define-condition web-build-error (ui-flutter-error)
+  ((directory :initarg :directory :reader web-build-error-directory))
+  (:documentation "DIRECTORY is no web build SERVE-SHELL serves as it is."))
+
+(define-condition web-build-not-found (web-build-error) ()
+  (:documentation "There is no build: DIRECTORY, what was given, is NIL, no directory, or holds no
+index.html. Restart USE-VALUE: another directory.")
+  (:report (lambda (condition stream)
+             (format stream "There is no web build of the shell~@[ in ~A~]. Build it (flutter build web --release --no-web-resources-cdn, in app/), or set *WEB-BUILD*."
+                     (web-build-error-directory condition)))))
+
+(define-condition web-build-not-self-contained (web-build-error)
+  ((problems :initarg :problems :reader web-build-not-self-contained-problems))
+  (:documentation "The build in DIRECTORY is half a build, or one that asks a CDN. PROBLEMS: what
+WEB-BUILD-PROBLEMS found. Restart CONTINUE: serve it anyway.")
+  (:report (lambda (condition stream)
+             (format stream "The web build in ~A is not self-contained (~{~A~^, ~}). Build it with flutter build web --release --no-web-resources-cdn."
+                     (web-build-error-directory condition)
+                     (web-build-not-self-contained-problems condition)))))
