@@ -117,8 +117,15 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
         ?.showSnackBar(SnackBar(content: Text(notice.text)));
   }
 
+  /// The roots that are windows: a class shown as nothing, a tray icon, is
+  /// none.
+  List<WireNode> get _roots => [
+    for (final n in store.view.tree)
+      if (store.catalog.widgetOf(n) != 'nothing') n,
+  ];
+
   WireNode? get _window {
-    final roots = store.view.tree;
+    final roots = _roots;
     if (roots.isEmpty) return null;
     return roots[_shown < roots.length ? _shown : 0];
   }
@@ -225,7 +232,7 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
               ].join('\n'),
       );
     }
-    final roots = view.tree;
+    final roots = _roots;
     if (roots.isEmpty) {
       return _Message(
         icon: Icons.hourglass_empty,

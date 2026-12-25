@@ -194,10 +194,9 @@ void main() {
       ('progress', ['value', 3, 'max', 12, 'label', 'Volume']),
       ('progress', ['label', 'Unknown']),
     ]);
-    expect(
-      tester.getSemantics(find.text('Top')),
-      isSemantics(isHeader: true, headingLevel: 1),
-    );
+    final top = tester.getSemantics(find.text('Top')).getSemanticsData();
+    expect(top.headingLevel, 1);
+    expect(top.flagsCollection.isHeader, isTrue);
     final bars = tester
         .widgetList<LinearProgressIndicator>(
           find.byType(LinearProgressIndicator),

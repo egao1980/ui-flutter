@@ -74,6 +74,17 @@ class NodeContext {
     return v is Kw ? v.name : (v is String ? v : null);
   }
 
+  /// A member of the plist `a11y`: `label`, `description`, `live`, `hidden`,
+  /// `secret` or `merge`; or null.
+  Object? a11y(String name) {
+    final plist = node.props['a11y'];
+    if (plist is! List) return null;
+    for (var i = 0; i + 1 < plist.length; i += 2) {
+      if (plist[i] case Kw(name: final n) when n == name) return plist[i + 1];
+    }
+    return null;
+  }
+
   /// The widgets of the children, each with its handle as key.
   List<Widget> children() => [for (final c in node.children) childOf(c)];
 
@@ -157,16 +168,9 @@ class _NodeWidgetState extends State<NodeWidget> {
       return const SizedBox.shrink();
     }
     final catalog = scope.store.catalog;
-    final name =
-        catalog[node.nodeClass]?.widget ??
-        (node.children.isEmpty
-            ? catalog.degradeLeaf
-            : catalog.degradeWithChildren);
     final builder =
-        scope.builders[name] ??
-        scope.builders[node.children.isEmpty
-            ? catalog.degradeLeaf
-            : catalog.degradeWithChildren];
+        scope.builders[catalog.widgetOf(node)] ??
+        scope.builders[catalog.fallback(node)];
     final c = NodeContext(context, scope, node);
     Widget built;
     try {
@@ -175,19 +179,124 @@ class _NodeWidgetState extends State<NodeWidget> {
       // A prop of a shape the builder does not expect: nothing throws.
       built = UnknownNode(node.nodeClass);
     }
-    final a11y = node.props['a11y'];
-    return a11y is String ? Semantics(label: a11y, child: built) : built;
+    return _common(c, built);
   }
+}
+
+/// What every node may say, around the widget of its class.
+Widget _common(NodeContext c, Widget built) {
+  if (c.flag('busy')) built = _Busy(child: built);
+  if (c.flag('context-menu')) built = _ContextMenu(c, child: built);
+  if (c.text('tooltip') case final tip?) {
+    built = Tooltip(message: tip, child: built);
+  }
+  if (c.a11y('hidden') != null) return ExcludeSemantics(child: built);
+  final label = c.a11y('label');
+  final description = c.a11y('description');
+  final live = c.a11y('live') != null;
+  if (label != null || description != null || live) {
+    built = Semantics(
+      label: label == null ? null : display(label),
+      hint: description == null ? null : display(description),
+      liveRegion: live,
+      child: built,
+    );
+  }
+  return c.a11y('merge') == null ? built : MergeSemantics(child: built);
+}
+
+/// A progress ring over a node that waits for the program. The node stays
+/// usable: refusing is the program's.
+class _Busy extends StatelessWidget {
+  const _Busy({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.center,
+    children: [
+      child,
+      const IgnorePointer(
+        child: SizedBox.square(
+          dimension: 16,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            semanticsLabel: 'Busy',
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+/// Shows the menu a node names, a child of the node's window, at a secondary
+/// click or a long press. The menu's `open` takes the key path of the node.
+class _ContextMenu extends StatefulWidget {
+  const _ContextMenu(this.c, {required this.child});
+  final NodeContext c;
+  final Widget child;
+
+  @override
+  State<_ContextMenu> createState() => _ContextMenuState();
+}
+
+class _ContextMenuState extends State<_ContextMenu> {
+  final MenuController _controller = MenuController();
+  WireNode? _menu;
+
+  WireNode? _find() {
+    final c = widget.c;
+    var window = c.node;
+    while (window.parent != null) {
+      window = window.parent!;
+    }
+    for (final n in window.children) {
+      if (c.store.catalog.widgetOf(n) == 'menu' &&
+          wireEquals(n.key, c.prop('context-menu'))) {
+        return n;
+      }
+    }
+    return null;
+  }
+
+  void _open(Offset position) {
+    final menu = _find();
+    if (menu == null) return;
+    setState(() => _menu = menu);
+    _controller.open(position: position);
+    final c = widget.c;
+    if (c.store.handles(menu, 'open')) {
+      c.store.fire(menu, 'open', [c.node.keyPath]);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => MenuAnchor(
+    controller: _controller,
+    menuChildren: [
+      for (final n in _menu?.children ?? const <WireNode>[])
+        widget.c.childOf(n),
+    ],
+    child: GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onSecondaryTapUp: (details) => _open(details.localPosition),
+      onLongPressStart: (details) => _open(details.localPosition),
+      child: widget.child,
+    ),
+  );
 }
 
 /// What stands for a node the view cannot show.
 class UnknownNode extends StatelessWidget {
-  const UnknownNode(this.nodeClass, {super.key});
+  const UnknownNode(this.nodeClass, {super.key, this.text});
   final String nodeClass;
+
+  /// What the node says of itself; its class when it says nothing.
+  final String? text;
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: nodeClass,
+    label: text ?? nodeClass,
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
@@ -195,7 +304,10 @@ class UnknownNode extends StatelessWidget {
         borderRadius: BorderRadius.circular(4),
       ),
       child: ExcludeSemantics(
-        child: Text(nodeClass, style: Theme.of(context).textTheme.bodySmall),
+        child: Text(
+          text ?? nodeClass,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
       ),
     ),
   );
