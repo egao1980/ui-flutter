@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:ui_wire/ui_wire.dart';
 
 import 'node.dart';
+import 'service_widgets.dart';
 import 'text_field.dart';
 
 /// Widget name to builder, for every `widget` of `catalog.json` and the two
@@ -42,6 +43,8 @@ final Map<String, NodeBuilder> standardBuilders = {
   'dialog': _dialog,
   'alert': _alert,
   'collection': _collection,
+  'link': linkBuilder,
+  'file-chooser': fileChooserBuilder,
   'placeholder': (c) => UnknownNode(c.node.nodeClass),
 };
 
@@ -63,7 +66,7 @@ Widget _column(NodeContext c) => Column(
 
 bool _overlay(NodeContext c, WireNode n) {
   final name = c.widgetNameOf(n);
-  return name == 'dialog' || name == 'alert';
+  return name == 'dialog' || name == 'alert' || name == 'file-chooser';
 }
 
 Widget _window(NodeContext c) {

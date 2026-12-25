@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:ui_wire/ui_wire.dart';
 
+import 'services.dart';
 import 'store.dart';
 
 /// Builds the widget of one node.
@@ -17,6 +18,7 @@ class UiScope extends InheritedWidget {
     super.key,
     required this.store,
     required this.builders,
+    this.services = ViewServices.platform,
     required super.child,
   });
 
@@ -25,12 +27,17 @@ class UiScope extends InheritedWidget {
   /// Widget name (the catalog's `widget`) to builder.
   final Map<String, NodeBuilder> builders;
 
+  /// What the view does on its own machine: links, file dialogs.
+  final ViewServices services;
+
   static UiScope of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<UiScope>()!;
 
   @override
   bool updateShouldNotify(UiScope old) =>
-      old.store != store || old.builders != builders;
+      old.store != store ||
+      old.builders != builders ||
+      old.services != services;
 }
 
 /// What a builder reads and does.

@@ -29,7 +29,7 @@ void main() {
       }
       expect(standardBuilders, contains(catalog.degradeWithChildren));
       expect(standardBuilders, contains(catalog.degradeLeaf));
-      expect(catalog.classes.length, 28);
+      expect(catalog.classes.length, 30);
       expect(catalog.reportedProp('ui-protocol:text-input', 'change'), 'value');
       expect(catalog.reportedProp('ui-protocol:button', 'click'), isNull);
     },
