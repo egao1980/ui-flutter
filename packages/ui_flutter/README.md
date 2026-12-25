@@ -4,7 +4,7 @@ A ui-protocol run shown with Flutter's own (Material) widgets, over [`ui_wire`](
 
 | Library | Holds |
 |---------|-------|
-| `catalog.json`, `catalog.dart` | from a node class to a widget name, the props it reads, the events it fires, the prop each reports and its role. Data; `tool/gen_catalog.dart` writes it into `src/catalog.g.dart` |
+| `catalog.json`, `catalog.dart` | from a node class to a widget name, the props it reads, the events it fires, the prop each reports and its role; and the handlers it does not serve. Data; `tool/gen_catalog.dart` writes it into `src/catalog.g.dart` |
 | `store.dart` | `UiStore`: a `WireView` with a listener per node |
 | `node.dart` | `NodeWidget` (one per node, rebuilt only when its node changed), `NodeContext`, `UiScope` |
 | `builders.dart`, `controls.dart`, `lists.dart` | the widgets |
@@ -45,7 +45,8 @@ They sit behind `ViewServices`, which `UiView` takes: an application or a test g
 - `degraded` classes have no widget of their own: `image`, `icon` and `drawing-view` are a placeholder with their text, a `status-bar` is a stack, and a `tray` is not shown.
 - A `popover` is shown where it is in the tree, not over its `anchor`.
 - `tree` and `combobox` build every row they have. Rows the run did not send are asked for with a button; `collection` and `listbox` ask as they scroll.
-- `drag` and `on-drop` do nothing, nor do a table's `selection-mode` and `selected`.
+- A handler nothing in the view fires is listed under `unsupported` in `catalog.json`, by class, with the reason: `{"ui-protocol:window": {"on-drop": "…"}}`. Today these are `on-drop` of a window and of a tree item, and `on-click` of a tray. A handler is never in `ignored`, and the Lisp suite counts and names the unsupported ones.
+- `drag` does nothing, nor do a table's `selection-mode` and `selected`.
 - View-owned props (`initial-value` and the like) are not read.
 
 Tests, from this directory: `flutter test`.

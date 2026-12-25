@@ -74,6 +74,7 @@ class WidgetHarness extends WireViewHarness {
 
 /// The prop that is on the screen as it is, by class.
 const shownText = {
+  'ui-protocol:window': 'title',
   'ui-protocol:text': 'string',
   'ui-protocol:heading': 'text',
   'ui-protocol:badge': 'text',
@@ -156,11 +157,12 @@ void main() {
       final window = harness.view.tree.firstWhere(
         (n) => Catalog.standard.widgetOf(n) != 'nothing',
       );
-      final texts = textsOf(window).toSet();
-      // Nothing in :unlabelled has a text: that is what it is for.
-      expect(texts, name == 'unlabelled' ? isEmpty : isNotEmpty);
-      for (final text in texts) {
-        expect(find.text(text), findsWidgets, reason: text);
+      final texts = textsOf(window).toList();
+      expect(texts, isNotEmpty);
+      for (final text in texts.toSet()) {
+        // As often as the tree has it: a heading may say what the title does.
+        final times = texts.where((t) => t == text).length;
+        expect(find.text(text), findsAtLeast(times), reason: text);
       }
       await tester.pumpWidget(const SizedBox());
       store.dispose();

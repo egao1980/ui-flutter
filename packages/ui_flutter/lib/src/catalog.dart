@@ -28,7 +28,8 @@ final class CatalogEntry {
   /// The props the widget reads.
   final List<String> props;
 
-  /// Props the widget knows and does nothing with.
+  /// Props the widget knows and does nothing with. A handler is never one:
+  /// see [Catalog.unsupported].
   final List<String> ignored;
 
   /// The role ui-protocol gives the class, or null for a class of an
@@ -49,6 +50,7 @@ final class Catalog {
   Catalog._(
     this.classes,
     this.degraded,
+    this.unsupported,
     this.common,
     this.degradeWithChildren,
     this.degradeLeaf,
@@ -67,6 +69,10 @@ final class Catalog {
           ),
       },
       (json['degraded'] as Map? ?? const {}).cast<String, String>(),
+      {
+        for (final e in (json['unsupported'] as Map? ?? const {}).entries)
+          e.key as String: (e.value as Map).cast<String, String>(),
+      },
       [...(json['common'] as List).cast<String>()],
       degrade['with-children'] as String,
       degrade['leaf'] as String,
@@ -81,6 +87,10 @@ final class Catalog {
   /// The classes shown by a rule and not by a widget of their own: `stack`
   /// (the children), `placeholder` or `nothing`.
   final Map<String, String> degraded;
+
+  /// By class, the handler props of a run that nothing in the view fires,
+  /// each with the reason.
+  final Map<String, Map<String, String>> unsupported;
 
   /// Props every class has.
   final List<String> common;
@@ -110,6 +120,7 @@ final class Catalog {
   Catalog withEntry(String nodeClass, Map<String, Object?> json) => Catalog._(
     {...classes, nodeClass: CatalogEntry(nodeClass, json)},
     degraded,
+    unsupported,
     common,
     degradeWithChildren,
     degradeLeaf,

@@ -251,7 +251,7 @@ void main() {
       contains('nowhere'),
     );
     expect(peer.ask('connect').last, peer.ok({'channel': 1}));
-    expect(peer.ask('close'), [peer.ok()]);
+    expect(peer.ask('close').last, peer.ok());
     expect(refusal(peer.ask('state')), contains('no view'));
     expect(peer.server.failed, isFalse);
   });

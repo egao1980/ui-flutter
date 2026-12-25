@@ -119,10 +119,14 @@ class ConformanceServer {
     return value.cast();
   }
 
+  /// Lets the view go. Its channels end with it: [_written] says so of each,
+  /// after what the view still wrote.
   void _release() {
     _harness?.close();
     _harness = null;
-    _channels.clear();
+    for (final channel in _channels.values) {
+      channel.close();
+    }
   }
 
   /// The lines of what the view wrote and closed since the last call.

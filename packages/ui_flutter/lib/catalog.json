@@ -1,5 +1,5 @@
 {
-  "about": "From a node class of ui-protocol to the Flutter widget that shows it: the props the widget reads, those it knows and leaves alone (ignored), the events it fires with the gesture and the prop each reports, and the role ui-protocol gives the class. degraded: classes shown by a rule. degrade: the rule for a class that is in neither. Held against the golden sessions by the Lisp suite of ui-flutter.",
+  "about": "From a node class of ui-protocol to the Flutter widget that shows it: the props the widget reads, those it knows and leaves alone (ignored), the events it fires with the gesture and the prop each reports, and the role ui-protocol gives the class. degraded: classes shown by a rule. degrade: the rule for a class that is in neither. unsupported: by class, mapped or degraded, the handlers of a run that nothing in this view fires, each with the reason; a handler is never in ignored. Held against the golden sessions by the Lisp suite of ui-flutter.",
   "vocabulary": "ui-protocol 0.9.2",
   "common": ["enabled", "visible", "a11y", "tooltip", "context-menu", "busy"],
   "degrade": {"with-children": "stack", "leaf": "placeholder"},
@@ -10,8 +10,13 @@
     "ui-protocol:status-bar": "stack",
     "ui-protocol:tray": "nothing"
   },
+  "unsupported": {
+    "ui-protocol:tray": {"on-click": "A tray is not shown, so there is nothing to click."},
+    "ui-protocol:tree-item": {"on-drop": "The view has no drag and drop: a row cannot be picked up."},
+    "ui-protocol:window": {"on-drop": "The view does not take files dropped on the window from the desktop."}
+  },
   "classes": {
-    "ui-protocol:window": {"widget": "window", "role": "window", "props": ["title"], "ignored": ["width", "height", "min-width", "min-height", "resizable", "on-drop"], "events": {"close": {"gesture": "close-control"}, "resize": {"gesture": "surface-resize"}, "focus": {"gesture": "application-focus"}}},
+    "ui-protocol:window": {"widget": "window", "role": "window", "props": ["title"], "ignored": ["width", "height", "min-width", "min-height", "resizable"], "events": {"close": {"gesture": "close-control"}, "resize": {"gesture": "surface-resize"}, "focus": {"gesture": "application-focus"}}},
     "ui-protocol:stack": {"widget": "stack", "role": "group", "props": ["direction", "gap"]},
     "ui-protocol:grid": {"widget": "grid", "role": "group", "props": ["columns", "gap"]},
     "ui-protocol:card": {"widget": "card", "role": "group", "props": ["title", "footer"]},
@@ -55,7 +60,7 @@
     "ui-protocol:option": {"widget": "option", "role": "option", "props": ["label", "description"], "ignored": ["drag"]},
     "ui-protocol:listbox": {"widget": "listbox", "role": "listbox", "props": ["label", "total", "offset", "indices", "gap", "selection-mode", "selected"], "ignored": ["direction"], "events": {"select": {"gesture": "tap", "reports": "selected"}, "activate": {"gesture": "double-tap"}, "range": {"gesture": "scroll"}}},
     "ui-protocol:tree": {"widget": "tree", "role": "tree", "props": ["label", "total", "offset", "indices", "selection-mode", "selected"], "ignored": ["gap", "direction"], "events": {"select": {"gesture": "tap", "reports": "selected"}, "activate": {"gesture": "double-tap"}, "range": {"gesture": "tap"}}},
-    "ui-protocol:tree-item": {"widget": "tree-item", "role": "treeitem", "props": ["label", "total", "offset", "indices", "expanded"], "ignored": ["gap", "direction", "on-drop"], "events": {"toggle": {"gesture": "tap", "reports": "expanded"}, "range": {"gesture": "tap"}}},
+    "ui-protocol:tree-item": {"widget": "tree-item", "role": "treeitem", "props": ["label", "total", "offset", "indices", "expanded"], "ignored": ["gap", "direction"], "events": {"toggle": {"gesture": "tap", "reports": "expanded"}, "range": {"gesture": "tap"}}},
     "ui-protocol:combobox": {"widget": "combobox", "role": "combobox", "props": ["name", "label", "value", "required", "error", "read-only", "description", "placeholder", "text", "free", "total", "offset", "indices"], "ignored": ["gap", "direction"], "events": {"change": {"gesture": "tap", "reports": "value"}, "search": {"gesture": "enter-text", "reports": "text"}, "range": {"gesture": "tap"}}}
   }
 }
