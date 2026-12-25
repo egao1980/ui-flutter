@@ -17,7 +17,12 @@
   :pathname "src"
   :serial t
   ;; A skeleton: the solver adds files after "package".
-  :components ((:file "package"))
+  :components ((:file "package")
+               (:file "conditions")
+               (:file "tools")
+               (:file "golden")
+               (:file "harness")
+               (:file "launch"))
   :in-order-to ((test-op (test-op "ui-flutter/tests"))))
 
 ;;; The contract of the Lisp side (cl-stack ui.md, "UFL Lisp side contract").
