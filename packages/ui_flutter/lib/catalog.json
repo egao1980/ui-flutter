@@ -19,7 +19,7 @@
     "ui-protocol:kv-list": {"widget": "kv-list", "props": ["pairs"], "provisional": ["pairs"]},
     "ui-protocol:badge": {"widget": "badge", "props": ["text", "status"]},
     "ui-protocol:table": {"widget": "table", "props": ["rows", "columns", "sort", "page", "page-size", "caption"], "provisional": ["rows", "columns"], "events": {"sort": {"gesture": "tap", "reports": "sort"}, "page": {"gesture": "tap", "reports": "page"}, "activate": {"gesture": "tap"}}},
-    "ui-protocol:form": {"widget": "form", "props": [], "events": {"submit": {"gesture": "submit-button"}}, "provisional": ["submit payload"]},
+    "ui-protocol:form": {"widget": "form", "props": [], "events": {"submit": {"gesture": "submit-button"}}},
     "ui-protocol:text-input": {"widget": "text-input", "props": ["name", "label", "value", "placeholder", "required", "error"], "events": {"change": {"gesture": "enter-text", "reports": "value"}, "submit": {"gesture": "enter-key"}}},
     "ui-protocol:textarea": {"widget": "textarea", "props": ["name", "label", "value", "placeholder", "required", "error"], "events": {"change": {"gesture": "enter-text", "reports": "value"}}},
     "ui-protocol:number-input": {"widget": "number-input", "props": ["name", "label", "value", "placeholder", "required", "error"], "events": {"change": {"gesture": "enter-text", "reports": "value"}}},
