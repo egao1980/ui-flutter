@@ -38,7 +38,7 @@ The files are generated. After a change of ui-protocol or ui-wire, write them ag
    script :harness (ui-flutter:make-dart-harness process :setup setup)))
 ```
 
-`setup` is the script's `setup` member; without it the view is a plain one. One process serves any number of harnesses, one after the other. Only one thread at a time may receive from its channels or wait for an answer.
+`setup` is the script's `setup` member; without it the view is a plain one. One process serves any number of harnesses, one after the other: `make` and `close` release the view of before and close its channels, which then read `:eof` after what was sent. Only one thread at a time may receive from its channels or wait for an answer.
 
 `dart` is looked for under `ui-flutter:*flutter-root*` (initially `FLUTTER_ROOT`), then on `PATH`.
 
@@ -46,12 +46,12 @@ The two sides exchange JSON objects, one per line, in UTF-8. Each has exactly on
 
 | Line | From | Meaning |
 |------|------|---------|
-| `{"ctl":{"event":"ready","protocol":1}}` | Dart | the first line of the protocol; what comes before it is ignored |
+| `{"ctl":{"event":"ready","protocol":1}}` | Dart | the first line of the protocol; lines before it are ignored, and must be UTF-8 like the rest |
 | `{"ctl":{"id":N,"op":OP,…}}` | Lisp | a request: `make` (`setup`), `connect`, `break` (`channel`), `do` (`step`), `settle`, `state`, `close` |
 | `{"ctl":{"id":N,"ok":true,…}}` | Dart | its answer, after everything the request caused; `connect` adds `channel`, `state` adds `state` |
 | `{"ctl":{"id":N,"ok":false,"error":TEXT}}` | Dart | the request failed; the process serves on |
 | `{"wire":TEXT,"channel":K}` | both | a wire message on channel K, as a string |
-| `{"ctl":{"event":"closed","channel":K}}` | Dart | the view closed channel K |
+| `{"ctl":{"event":"closed","channel":K}}` | Dart | channel K ended: the view closed it, or `close` or `make` released the view; not after a `break` |
 | `{"ctl":{"event":"error","error":TEXT}}` | Dart | a line it does not know; the process ends with code 2 |
 
 The process ends with code 0 when its standard input does.
@@ -59,12 +59,12 @@ The process ends with code 0 when its standard input does.
 ### Launching the shell
 
 ```lisp
-(defvar *shell* (ui-flutter:launch-shell "ws://127.0.0.1:7000/ws" :principal "Ada" :token token))
+(defvar *shell* (ui-flutter:launch-shell "ws://127.0.0.1:7000/ws" :principal "Ada" :token (lambda () (read-token))))
 (ui-flutter:shell-alive-p *shell*)
 (ui-flutter:stop-shell *shell*)
 ```
 
-It starts `*shell-executable*`, or the Windows shell built in `app/` (`flutter build windows`). The token is written to the shell's standard input and is kept nowhere: not in the command, the URL, the `shell` object or a condition. A token with a line end is refused. So is a URL with a query, a fragment or user info, where a credential could end up by mistake.
+It starts `*shell-executable*`, or the Windows shell built in `app/` (`flutter build windows`). The token is written to the shell's standard input and is kept nowhere: not in the command, the URL, the `shell` object or a condition. `:token` is a string of one line or a function of no arguments that returns one. A string is an argument of the call, so a backtrace shows it in the frames of `launch-shell` and its caller. A function is called once, when the shell is there to read, and keeps the token out of every frame's arguments. A token with a line end is refused, and a shell that does not read its token within `:token-timeout` seconds (10) is killed: `shell-token-timeout`. A URL without a host or with a control character is refused, and one with a query, a fragment or user info, where a credential could end up by mistake.
 
 ### Tests
 
