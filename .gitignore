@@ -15,3 +15,6 @@ cl-repo.lock
 *.lx64fsl
 *.wx64fsl
 .DS_Store
+# team-solve ledger: only the task is kept
+.team-solve/*
+!.team-solve/task.md
