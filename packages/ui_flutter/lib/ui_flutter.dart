@@ -4,6 +4,8 @@ library;
 export 'src/builders.dart' show standardBuilders, formFields;
 export 'src/catalog.dart';
 export 'src/node.dart';
+export 'src/service_widgets.dart';
+export 'src/services.dart';
 export 'src/store.dart';
 export 'src/text_field.dart';
 export 'src/ui_view.dart';

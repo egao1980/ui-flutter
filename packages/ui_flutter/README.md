@@ -25,6 +25,16 @@ runApp(MaterialApp(home: UiView(store: store)));
 - A control fires only when the run handles the event (its `on-EVENT` prop is set), is disabled when `enabled` is NIL, and while the link is away when its offline rule is `block`.
 - The view reports the facts `width`, `height`, `theme`, `platform`, `pointer`, `keyboard`, `text-scale`.
 
+## Plugins
+
+Two plugins from pub.dev, both by flutter.dev, approved by the owner and pinned in `pubspec.yaml`; nothing else comes from pub.dev at run time but what they depend on (`app/pubspec.lock` has every version).
+
+| Plugin | Version | Licence | Used for |
+|--------|---------|---------|----------|
+| `url_launcher` | 6.3.3 | BSD-3-Clause | a `link` whose `href` is `http`, `https` or `mailto` opens outside the view; any other scheme is not opened |
+| `file_selector` | 1.1.0 | BSD-3-Clause | a `file-chooser` opens the computer's file dialog and reports the paths (`choose`) or `cancel` |
+
+They sit behind `ViewServices`, which `UiView` takes: an application or a test gives its own. In a browser a page never learns a file's path, so there a `file-chooser` shows with cancel only.
 **Provisional.** `catalog.json` and `test/vocabulary_test.dart` are written from the contract's table and from the trees of ui-wire's conformance suite, not from sessions recorded in Lisp. The class and event names come from that suite where it has them (`window`, `text-input`, `button`, `text`, `alert`); the shapes of `tabs`, `options`, `columns`, `rows`, `pairs`, `buttons`, the form's submit payload and the `stack` direction are guesses. The golden sessions replace them.
 
 Tests, from this directory: `flutter test`.

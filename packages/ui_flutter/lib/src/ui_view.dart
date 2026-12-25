@@ -11,6 +11,7 @@ import 'package:ui_wire/ui_wire.dart';
 
 import 'builders.dart';
 import 'node.dart';
+import 'services.dart';
 import 'store.dart';
 
 /// The platform as the keyword a view reports in the fact `platform`.
@@ -38,6 +39,7 @@ class UiView extends StatefulWidget {
     super.key,
     required this.store,
     this.builders = const {},
+    this.services = ViewServices.platform,
     this.reportFacts = true,
     this.settle = const Duration(milliseconds: 150),
   });
@@ -46,6 +48,9 @@ class UiView extends StatefulWidget {
 
   /// Builders by widget name, added to (and replacing) the standard ones.
   final Map<String, NodeBuilder> builders;
+
+  /// Opening links and asking for files; the platform's by default.
+  final ViewServices services;
 
   /// Whether the view reports its facts (size, theme, platform, …).
   final bool reportFacts;
@@ -194,6 +199,7 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
     return UiScope(
       store: store,
       builders: _builders,
+      services: widget.services,
       child: LayoutBuilder(
         builder: (context, box) {
           _report(_measure(context, box));

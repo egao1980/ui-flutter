@@ -35,6 +35,8 @@
     "ui-protocol:menu-separator": {"widget": "menu-separator", "props": []},
     "ui-protocol:dialog": {"widget": "dialog", "props": ["title", "modal", "dismiss"], "events": {"close": {"gesture": "close-control"}}},
     "ui-protocol:alert": {"widget": "alert", "props": ["text", "title", "kind", "buttons"], "provisional": ["buttons", "close payload"], "events": {"close": {"gesture": "tap"}}},
+    "ui-protocol:link": {"widget": "link", "props": ["label", "href"], "events": {"click": {"gesture": "tap"}}, "service": "open-url"},
+    "ui-protocol:file-chooser": {"widget": "file-chooser", "props": ["mode", "title", "filters", "multiple", "initial-directory"], "ignored": ["source"], "provisional": ["filters", "initial-directory"], "events": {"choose": {"gesture": "file-dialog"}, "cancel": {"gesture": "tap"}}, "service": "choose-files"},
     "ui-protocol:collection": {"widget": "collection", "props": ["total", "offset", "indices", "gap", "direction"], "provisional": ["indices"], "events": {"range": {"gesture": "scroll"}}}
   }
 }

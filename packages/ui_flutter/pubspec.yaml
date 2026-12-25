@@ -15,6 +15,10 @@ dependencies:
     sdk: flutter
   ui_wire:
     path: ../ui_wire
+  # The two plugins the owner approved, pinned. Both are flutter.dev's,
+  # BSD-3-Clause.
+  file_selector: 1.1.0
+  url_launcher: 6.3.3
 
 dev_dependencies:
   flutter_test:

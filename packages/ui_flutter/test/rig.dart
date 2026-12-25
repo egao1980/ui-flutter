@@ -10,7 +10,12 @@ import 'package:ui_wire/ui_wire.dart';
 /// A view under test: the suite's end of a memory channel, the wire view,
 /// its store and the mounted `UiView`.
 class Rig {
-  Rig(this.tester, {this.builders = const {}, Catalog? catalog}) {
+  Rig(
+    this.tester, {
+    this.builders = const {},
+    this.services = ViewServices.none,
+    Catalog? catalog,
+  }) {
     final (ours, theirs) = MemoryChannel.pair();
     suite = ours;
     final cat = catalog ?? Catalog.standard;
@@ -21,6 +26,7 @@ class Rig {
 
   final WidgetTester tester;
   final Map<String, NodeBuilder> builders;
+  final ViewServices services;
   late MemoryChannel suite;
   late final WireView view;
   late final UiStore store;
@@ -58,7 +64,7 @@ class Rig {
     if (mount) {
       await tester.pumpWidget(
         MaterialApp(
-          home: UiView(store: store, builders: builders),
+          home: UiView(store: store, builders: builders, services: services),
         ),
       );
     }
