@@ -1,8 +1,9 @@
 (in-package #:ui-flutter)
 
-;;; The desktop shell as a child process. The token lives in the argument of LAUNCH-SHELL,
-;;; or in what the function given there returns, and on the child's standard input, and
-;;; nowhere else.
+;;; The desktop shell as a child process, or the page of a web shell in the user's browser.
+;;; The token of the desktop shell lives in the argument of LAUNCH-SHELL, or in what the
+;;; function given there returns, and on the child's standard input, and nowhere else. The
+;;; page is given none.
 
 (defvar *shell-executable* nil
   "NIL, or the shell LAUNCH-SHELL starts: a pathname, a string, or a list of a program and
@@ -14,6 +15,20 @@ its leading arguments.")
       (uiop:file-exists-p
        (system-file "app/build/windows/x64/runner/Release/ui_flutter_shell.exe"))))
 
+(defvar *url-opener* nil
+  "NIL, or the program that opens a URL in the user's browser: a pathname, a string (a file, or
+a name looked up on PATH), or a list of a program and its leading arguments.")
+
+(defun find-url-opener ()
+  "The command that opens the URL put after it, a list of strings: *URL-OPENER*, else this
+system's own."
+  (cond (*url-opener*
+         (mapcar (lambda (word) (if (pathnamep word) (uiop:native-namestring word) word))
+                 (uiop:ensure-list *url-opener*)))
+        ((uiop:os-windows-p) (list "rundll32.exe" "url.dll,FileProtocolHandler"))
+        ((uiop:os-macosx-p) (list "open"))
+        (t (list "xdg-open"))))
+
 (defclass shell ()
   ((url :initarg :url :reader shell-url)
    (command :initarg :command :reader shell-command)
@@ -22,24 +37,29 @@ its leading arguments.")
   (:documentation "A shell LAUNCH-SHELL started: its URL, the command as started (a list of
 strings), the principal and the handle of process-protocol. It does not know the token."))
 
+(defclass opened-page (shell) ()
+  (:documentation "What :TARGET :WEB returns. Its process is the opener's, which hands the URL
+to the browser and ends by itself."))
+
 (defmethod print-object ((shell shell) stream)
   (print-unreadable-object (shell stream :type t :identity t)
     (princ (shell-url shell) stream)))
 
-(defun shell-url-p (url)
-  (flet ((host-p (start)
-           (let ((end (position-if (lambda (character) (find character "/:")) url :start start)))
-             (< start (or end (length url)))))
-         (refused-p (character)
+(defun shell-url-p (url schemes)
+  "True when URL is a string that begins with one of SCHEMES, has a host, and nothing that could
+carry a credential or break a command line."
+  (flet ((refused-p (character)
            (let ((code (char-code character)))
              (or (find character "?#@") (< code 32) (<= 127 code 159)))))
-    (and (stringp url)
-         (notany #'refused-p url)
-         (cond ((uiop:string-prefix-p "ws://" url) (host-p 5))
-               ((uiop:string-prefix-p "wss://" url) (host-p 6))))))
+    (when (and (stringp url) (notany #'refused-p url))
+      (let ((scheme (find-if (lambda (scheme) (uiop:string-prefix-p scheme url)) schemes)))
+        (when scheme
+          (let* ((start (length scheme))
+                 (end (position-if (lambda (character) (find character "/:")) url :start start)))
+            (< start (or end (length url)))))))))
 
-(defun checked-shell-url (url)
-  (loop until (shell-url-p url)
+(defun checked-shell-url (url schemes)
+  (loop until (shell-url-p url schemes)
         do (setf url (restart-case (error 'shell-url-error :url url)
                        (use-value (other)
                          :report "Start the shell on another URL."
@@ -55,9 +75,9 @@ file. Second value: what was looked for."
                               arguments))
               (or program "ui_flutter_shell")))))
 
-(defun another-executable (name &optional cause)
-  "Signal that NAME is no shell. Returns the executable USE-VALUE gave."
-  (restart-case (error 'shell-not-found :name name :cause cause)
+(defun another-executable (name &key cause (target :desktop))
+  "Signal that NAME is no program for TARGET. Returns the executable USE-VALUE gave."
+  (restart-case (error 'shell-not-found :name name :cause cause :target target)
     (use-value (other)
       :report "Start another executable."
       other)))
@@ -131,14 +151,55 @@ system does not start: SHELL-NOT-FOUND, restart USE-VALUE."
                           command))
         (process-protocol:process-error (condition)
           (setf program (checked-shell-program
-                         (another-executable (first program) condition))))))))
+                         (another-executable (first program) :cause condition))))))))
 
-(defun launch-shell (url &key (executable (find-shell)) principal token (target :desktop)
-                           (token-timeout 10))
-  "Start the desktop shell on the listener at URL and return a SHELL.
+(defun opener-command (executable)
+  "The command EXECUTABLE, an opener of URLs, stands for as a list of strings, or NIL. Its
+program may be a bare name, which process-protocol looks up on PATH: the system's own is one."
+  (destructuring-bind (&optional program &rest arguments) (uiop:ensure-list executable)
+    (if (and (stringp program)
+             (plusp (length program))
+             (notany (lambda (character) (find character "/\\:")) program))
+        (cons program arguments)
+        (values (shell-program executable)))))
 
-EXECUTABLE: a pathname, a string, or a list of a program and leading arguments. PRINCIPAL:
-the name the shell says in its hello. The shell's output is discarded.
+(defun open-page (url executable)
+  "Start the opener EXECUTABLE on URL and return an OPENED-PAGE. An opener that is not there or
+does not start: SHELL-NOT-FOUND, restart USE-VALUE."
+  (loop
+    (let ((opener (opener-command executable))
+          (cause nil))
+      (when opener
+        (let ((command (append opener (list url))))
+          (handler-case
+              (return
+               (make-instance 'opened-page
+                              :url url :command command :principal nil
+                              ;; No :process-group: a browser the opener starts would be in it.
+                              :process (process-protocol:launch
+                                        command
+                                        :input (uiop:null-device-pathname)
+                                        :output (uiop:null-device-pathname)
+                                        :error-output (uiop:null-device-pathname))))
+            (process-protocol:process-error (condition) (setf cause condition)))))
+      (setf executable
+            (another-executable (or (first (uiop:ensure-list executable)) "url-opener")
+                                :cause cause :target :web)))))
+
+(defun launch-shell (url &key (target :desktop)
+                           (executable (if (eq target :web) (find-url-opener) (find-shell)))
+                           principal token (token-timeout 10))
+  "Start the shell of TARGET on URL and return a SHELL.
+
+TARGET :DESKTOP: the desktop shell, on the listener at URL (ws:// or wss://). EXECUTABLE: a
+pathname, a string, or a list of a program and leading arguments. PRINCIPAL: the name the
+shell says in its hello. The shell's output is discarded.
+
+TARGET :WEB: the page at URL (http:// or https://, a SERVED-SHELL-URL) in the user's browser.
+EXECUTABLE is the program that opens a URL, by default (FIND-URL-OPENER); its program may be a
+name on PATH. It is given URL and nothing else, and ends by itself: STOP-SHELL closes no
+browser. A page takes no TOKEN and no PRINCIPAL (SHELL-OPTION-ERROR, restart CONTINUE: open it
+without): a run that authenticates asks on the page.
 
 TOKEN: a string of one line, or a function of no arguments that returns one. It is written to
 the shell's standard input and kept nowhere. A string is an argument of this call, so a
@@ -146,15 +207,26 @@ backtrace taken below it shows it, in this frame and in the caller's own. A func
 once, in this thread, when the shell is there to read: pass one to keep the token out of every
 frame's arguments.
 
-Checked before anything starts, in this order: TARGET (SHELL-TARGET-NOT-BUILT), URL
-(SHELL-URL-ERROR, restart USE-VALUE), the program (SHELL-NOT-FOUND, restart USE-VALUE), and
-that a string TOKEN is one line (a UI-FLUTTER-ERROR that does not show it). After that, with
-the shell stopped again: a file that is no program (SHELL-NOT-FOUND with its cause, restart
-USE-VALUE), what the function TOKEN returns is no such string (the same UI-FLUTTER-ERROR), and
-a shell that does not read the token within TOKEN-TIMEOUT seconds (SHELL-TOKEN-TIMEOUT)."
-  (unless (eq target :desktop)
+Checked before anything starts, in this order: TARGET (SHELL-TARGET-NOT-BUILT), for :WEB that
+there is no TOKEN and no PRINCIPAL, URL (SHELL-URL-ERROR, restart USE-VALUE), the program
+(SHELL-NOT-FOUND, restart USE-VALUE), and that a string TOKEN is one line (a UI-FLUTTER-ERROR
+that does not show it). After that, with the shell stopped again: a file that is no program
+(SHELL-NOT-FOUND with its cause, restart USE-VALUE), what the function TOKEN returns is no such
+string (the same UI-FLUTTER-ERROR), and a shell that does not read the token within
+TOKEN-TIMEOUT seconds (SHELL-TOKEN-TIMEOUT)."
+  (unless (member target '(:desktop :web))
     (error 'shell-target-not-built :target target))
-  (let ((url (checked-shell-url url))
+  (when (eq target :web)
+    ;; the conditions get the name of the option, never its value
+    (when token
+      (cerror "Open the page without the token."
+              'shell-option-error :option :token :target target))
+    (when principal
+      (cerror "Open the page without the principal."
+              'shell-option-error :option :principal :target target))
+    (return-from launch-shell
+      (open-page (checked-shell-url url '("http://" "https://")) executable)))
+  (let ((url (checked-shell-url url '("ws://" "wss://")))
         (program (checked-shell-program executable)))
     (unless (or (null token) (functionp token) (token-text-p token))
       (error 'shell-token-error))
@@ -188,8 +260,16 @@ a shell that does not read the token within TOKEN-TIMEOUT seconds (SHELL-TOKEN-T
   (handler-case (process-protocol:wait (shell-process shell) :timeout timeout)
     (process-protocol:process-timeout-error () nil)))
 
-(defun stop-shell (shell &key (timeout 5))
-  "Kill SHELL and its children and wait for the end, TIMEOUT seconds at most (then
-process-protocol's PROCESS-TIMEOUT-ERROR). Idempotent. Returns the exit code."
-  (process-protocol:kill (shell-process shell) :force t :tree t)
-  (process-protocol:wait (shell-process shell) :timeout timeout))
+(defgeneric stop-shell (shell &key timeout)
+  (:documentation "Stop SHELL and return its exit code. Idempotent. TIMEOUT: the seconds to wait
+for the end, 5 by default.
+
+A desktop shell is killed with its children; one still there after TIMEOUT is
+process-protocol's PROCESS-TIMEOUT-ERROR. For the page of :TARGET :WEB nothing is killed, since
+the opener may be the browser itself: an opener still there after TIMEOUT runs on, and the
+value is NIL.")
+  (:method ((shell shell) &key (timeout 5))
+    (process-protocol:kill (shell-process shell) :force t :tree t)
+    (process-protocol:wait (shell-process shell) :timeout timeout))
+  (:method ((shell opened-page) &key (timeout 5))
+    (shell-wait shell :timeout timeout)))

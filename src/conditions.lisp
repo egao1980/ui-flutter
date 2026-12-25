@@ -25,11 +25,16 @@ the name of the tool.")
 
 (define-condition shell-not-found (tool-not-found)
   ((cause :initarg :cause :initform nil :reader shell-not-found-cause
-          :documentation "What process-protocol signalled, or NIL when there is no file."))
-  (:documentation "The program of LAUNCH-SHELL is not there, or is there and is no program: then
-CAUSE says why it did not start. Restart USE-VALUE: another executable.")
+          :documentation "What process-protocol signalled, or NIL when there is no file.")
+   (target :initarg :target :initform :desktop :reader shell-not-found-target
+           :documentation "The target of the launch: whether a shell or an opener was looked for."))
+  (:documentation "The program of LAUNCH-SHELL (the shell, or with :TARGET :WEB the opener of URLs)
+is not there, or is there and is no program: then CAUSE says why it did not start. Restart
+USE-VALUE: another executable.")
   (:report (lambda (condition stream)
-             (format stream "There is no shell at ~A.~@[ It did not start: ~A~] Build it (flutter build windows, in app/), or set *SHELL-EXECUTABLE*."
+             (format stream (if (eq (shell-not-found-target condition) :web)
+                                "An opener of URLs was not found: ~A.~@[ It did not start: ~A~] Set *URL-OPENER* to the program that opens a URL in the browser."
+                                "There is no shell at ~A.~@[ It did not start: ~A~] Build it (flutter build windows, in app/), or set *SHELL-EXECUTABLE*.")
                      (tool-not-found-name condition)
                      (shell-not-found-cause condition)))))
 
@@ -101,13 +106,13 @@ after it was killed. Restart CONTINUE: kill it again and wait as long again.")
 (define-condition shell-url-error (ui-flutter-error)
   ((url :initarg :url :reader shell-url-error-url))
   (:documentation "URL is none a shell is started on. Restart USE-VALUE: another URL.")
-  (:report "The URL of a shell is a string that begins with ws:// or wss://, names a host, and has no query, no fragment, no user info (no ?, # or @) and no control character."))
+  (:report "The URL of a shell is a string that begins with ws:// or wss:// (of a page, for the target :WEB: http:// or https://), names a host, and has no query, no fragment, no user info (no ?, # or @) and no control character."))
 
 (define-condition shell-target-not-built (ui-flutter-error)
   ((target :initarg :target :reader shell-target-not-built-target))
   (:documentation "TARGET is no target LAUNCH-SHELL can start.")
   (:report (lambda (condition stream)
-             (format stream "The target ~S is not built; :DESKTOP is."
+             (format stream "The target ~S is not built; :DESKTOP and :WEB are."
                      (shell-target-not-built-target condition)))))
 
 (define-condition shell-token-error (ui-flutter-error)
