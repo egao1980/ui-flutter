@@ -302,7 +302,7 @@
                                                (rest steps))
                                         'vector))))
              (report (conf:run-conformance-script wrong
-                                                  :harness (ufl:make-dart-harness process)))
+                                                  :harness (ufl:make-dart-harness process :setup (member-of script "setup"))))
              (failure (first (conf:conformance-report-failures report))))
         (ok (not (conf:conformance-report-passed-p report)))
         (ok (eql 1 (getf failure :step)))
