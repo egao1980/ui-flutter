@@ -1,0 +1,40 @@
+{
+  "about": "From a node class of ui-protocol to the Flutter widget that shows it: the props the widget reads, the events it fires, the gesture that fires each and the prop an event reports. PROVISIONAL: written from the UFL contract's table and the trees of ui-wire's conformance suite, not from sessions recorded in Lisp. Prop value shapes marked provisional are the lane's guess until the golden sessions pin them.",
+  "provisional": true,
+  "vocabulary": "ui-protocol 0.7.0",
+  "common": ["enabled", "visible", "a11y"],
+  "degrade": {
+    "with-children": "stack",
+    "leaf": "placeholder"
+  },
+  "classes": {
+    "ui-protocol:window": {"widget": "window", "props": ["title"], "ignored": ["width", "height", "min-width", "min-height", "resizable"], "events": {"close": {"gesture": "close-control"}, "resize": {"gesture": "surface-resize"}, "focus": {"gesture": "application-focus"}}},
+    "ui-protocol:stack": {"widget": "stack", "props": ["direction", "gap"], "provisional": ["direction"]},
+    "ui-protocol:grid": {"widget": "grid", "props": ["columns"]},
+    "ui-protocol:card": {"widget": "card", "props": ["title", "footer"]},
+    "ui-protocol:details": {"widget": "details", "props": ["summary", "open"], "events": {"toggle": {"gesture": "tap", "reports": "open"}}},
+    "ui-protocol:fieldset": {"widget": "fieldset", "props": ["legend"]},
+    "ui-protocol:tabs": {"widget": "tabs", "props": ["tabs", "active"], "provisional": ["tabs"], "events": {"select": {"gesture": "tap", "reports": "active"}}},
+    "ui-protocol:code-block": {"widget": "code-block", "props": ["text", "language"]},
+    "ui-protocol:kv-list": {"widget": "kv-list", "props": ["pairs"], "provisional": ["pairs"]},
+    "ui-protocol:badge": {"widget": "badge", "props": ["text", "status"]},
+    "ui-protocol:table": {"widget": "table", "props": ["rows", "columns", "sort", "page", "page-size", "caption"], "provisional": ["rows", "columns"], "events": {"sort": {"gesture": "tap", "reports": "sort"}, "page": {"gesture": "tap", "reports": "page"}, "activate": {"gesture": "tap"}}},
+    "ui-protocol:form": {"widget": "form", "props": [], "events": {"submit": {"gesture": "submit-button"}}, "provisional": ["submit payload"]},
+    "ui-protocol:text-input": {"widget": "text-input", "props": ["name", "label", "value", "placeholder", "required", "error"], "events": {"change": {"gesture": "enter-text", "reports": "value"}, "submit": {"gesture": "enter-key"}}},
+    "ui-protocol:textarea": {"widget": "textarea", "props": ["name", "label", "value", "placeholder", "required", "error"], "events": {"change": {"gesture": "enter-text", "reports": "value"}}},
+    "ui-protocol:number-input": {"widget": "number-input", "props": ["name", "label", "value", "placeholder", "required", "error"], "events": {"change": {"gesture": "enter-text", "reports": "value"}}},
+    "ui-protocol:date-input": {"widget": "date-input", "props": ["name", "label", "value", "placeholder", "required", "error"], "events": {"change": {"gesture": "enter-text", "reports": "value"}}},
+    "ui-protocol:checkbox": {"widget": "checkbox", "props": ["checked", "label", "name"], "events": {"change": {"gesture": "tap", "reports": "checked"}}},
+    "ui-protocol:select-input": {"widget": "select-input", "props": ["options", "value", "label", "name"], "provisional": ["options"], "events": {"change": {"gesture": "choose", "reports": "value"}}},
+    "ui-protocol:submit-button": {"widget": "submit-button", "props": ["label"], "events": {"click": {"gesture": "tap"}}},
+    "ui-protocol:button": {"widget": "button", "props": ["label"], "events": {"click": {"gesture": "tap"}}},
+    "ui-protocol:text": {"widget": "text", "props": ["string"]},
+    "ui-protocol:menu-bar": {"widget": "menu-bar", "props": []},
+    "ui-protocol:menu": {"widget": "menu", "props": ["label"]},
+    "ui-protocol:menu-item": {"widget": "menu-item", "props": ["label", "shortcut", "checked", "kind"], "events": {"click": {"gesture": "tap"}}},
+    "ui-protocol:menu-separator": {"widget": "menu-separator", "props": []},
+    "ui-protocol:dialog": {"widget": "dialog", "props": ["title", "modal", "dismiss"], "events": {"close": {"gesture": "close-control"}}},
+    "ui-protocol:alert": {"widget": "alert", "props": ["text", "title", "kind", "buttons"], "provisional": ["buttons", "close payload"], "events": {"close": {"gesture": "tap"}}},
+    "ui-protocol:collection": {"widget": "collection", "props": ["total", "offset", "indices", "gap", "direction"], "provisional": ["indices"], "events": {"range": {"gesture": "scroll"}}}
+  }
+}

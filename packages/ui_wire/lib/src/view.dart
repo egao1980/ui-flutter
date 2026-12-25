@@ -733,6 +733,23 @@ class WireView {
     }
     final n = nodeAt(keyPath);
     if (n == null) throw WireError('missing', 'no node at $keyPath');
+    return fireNode(n, event, payload);
+  }
+
+  /// [fire] for a node of this view's tree, for a renderer that holds the
+  /// node (a key path is ambiguous among siblings with no key). Throws
+  /// [WireError] `missing` when the node is no longer in the tree.
+  FireOutcome fireNode(
+    WireNode n,
+    String event, [
+    List<Object?> payload = const [],
+  ]) {
+    if (_link == WireLink.detached) {
+      throw WireError('detached', 'the view is detached');
+    }
+    if (!identical(_nodes[n.handle], n)) {
+      throw WireError('missing', 'node ${n.handle} is not in the tree');
+    }
     final ch = _channel;
     if (_link == WireLink.connected && (ch == null || !ch.isOpen)) _goAway();
     final prop = _reported(n.nodeClass, event);

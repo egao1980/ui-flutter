@@ -7,7 +7,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:ui_wire/src/admission.g.dart';
 
-import 'conformance/scripts.g.dart';
+import 'package:ui_wire/conformance_scripts.dart';
 
 // The generated Dart is what the files say (run from packages/ui_wire).
 void main() {
