@@ -495,6 +495,49 @@ nothing starts."
     (ok (signals (setf *sink* (ufl:launch-shell *url* :executable name)) 'ufl:shell-not-found)
         "the desktop shell is a file, never a name on PATH")))
 
+(deftest an-opener-given-as-a-file-is-no-name-on-path
+  (let ((name (if (uiop:os-windows-p) "hostname.exe" "true")))
+    (flet ((started-p (opener)
+             (let ((ufl:*url-opener* opener))
+               (handler-case (progn (stopped (ufl:launch-shell *page-url* :target :web)) t)
+                 (ufl:shell-not-found () nil)))))
+      (ok (started-p name) "the string is a name on PATH")
+      (ok (not (started-p (uiop:parse-native-namestring name))) "the pathname is a file")
+      (ok (not (started-p (list (uiop:parse-native-namestring name) "--flag")))
+          "also with arguments")
+      (ok (not (started-p (format nil "./~A" name))) "a string with a directory is a file")
+      (ok (not (started-p (uiop:parse-native-namestring (format nil "no-such-place/~A" name)))))
+      (ok (signals (setf *sink* (ufl:launch-shell
+                                 *page-url* :target :web
+                                 :executable (uiop:parse-native-namestring name)))
+                   'ufl:shell-not-found)
+          ":executable says the same"))))
+
+(deftest a-relative-opener-is-the-file-that-was-found
+  ;; What is checked against *DEFAULT-PATHNAME-DEFAULTS* is what starts, whatever directory
+  ;; the process is in.
+  (with-shell-stand-in (command record)
+    (let* ((file (uiop:parse-native-namestring (first command)))
+           (*default-pathname-defaults* (uiop:pathname-parent-directory-pathname file))
+           (relative (uiop:enough-pathname file *default-pathname-defaults*)))
+      (ok (uiop:relative-pathname-p relative))
+      (dolist (program (list relative (uiop:native-namestring relative)))
+        (testing (format nil "~S" program)
+          (flet ((check (shell)
+                   (unwind-protect
+                        (let ((started (first (ufl:shell-command shell))))
+                          (ok (uiop:absolute-pathname-p (uiop:parse-native-namestring started))
+                              "the command names the file from the root")
+                          (ok (equal (truename file) (probe-file (uiop:parse-native-namestring
+                                                                  started))))
+                          (ok (eql 0 (ufl:shell-wait shell :timeout 60)))
+                          (ok (equal (list *page-url*) (lines-of "arg:" (record-lines record)))))
+                     (stopped shell))))
+            (check (ufl:launch-shell *page-url* :target :web
+                                                :executable (cons program (rest command))))
+            (let ((ufl:*url-opener* (cons program (rest command))))
+              (check (ufl:launch-shell *page-url* :target :web)))))))))
+
 (deftest an-opener-that-is-not-there-is-no-shell
   (dolist (executable (list "ui-flutter-no-such-opener.exe" "/no/such/place/opener" nil))
     (let ((text (handler-case (ufl:launch-shell *page-url* :target :web :executable executable)
