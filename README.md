@@ -95,7 +95,7 @@ The page takes the wire from its own origin and connects at once. `serve-shell` 
 - **Caching.** Every file is `no-cache` with an `ETag`, so a browser asks again and gets a 304; the icons may be kept for a day.
 - **Policy.** Every file is sent with `ui-flutter:*shell-content-security-policy*`, read when `serve-shell` is called: scripts, styles, fonts and connections of the page's own origin only.
 
-`launch-shell :target :web` starts the system's program for URLs, or `ui-flutter:*url-opener*`, with the URL as its only added argument. `stop-shell` on what it returns closes no browser: it waits for the opener, 5 seconds by default, and returns its exit code, or NIL when it is still running. The opener is a stand-in in the tests; the system's own has not been run by them.
+`launch-shell :target :web` starts the system's program for URLs, or `ui-flutter:*url-opener*`, with the URL as its only added argument. Only a string without a directory is looked up on `PATH`; a pathname, or a string with a directory, is a file, a relative one from `*default-pathname-defaults*`, and one that is not there is `shell-not-found`. `stop-shell` on what it returns closes no browser: it waits for the opener, 5 seconds by default, and returns its exit code, or NIL when it is still running. The opener is a stand-in in the tests; the system's own has not been run by them.
 
 A page URL carries no token: `:token` and `:principal` are refused (`shell-option-error`, restart `continue`: open the page without). When the endpoint has an `:authenticate`, the page's first hello is refused and it shows the connect screen; the token typed there is kept in the page's memory and sent in the next hello.
 

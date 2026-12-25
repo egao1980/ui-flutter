@@ -16,15 +16,25 @@ its leading arguments.")
        (system-file "app/build/windows/x64/runner/Release/ui_flutter_shell.exe"))))
 
 (defvar *url-opener* nil
-  "NIL, or the program that opens a URL in the user's browser: a pathname, a string (a file, or
-a name looked up on PATH), or a list of a program and its leading arguments.")
+  "NIL, or the program that opens a URL in the user's browser: a pathname (a file), a string (a
+file, or without a directory a name looked up on PATH), or a list of such a program and its
+leading arguments.")
+
+(defun from-the-root (pathname)
+  "PATHNAME, absolute: merged with *DEFAULT-PATHNAME-DEFAULTS*, and with the current directory
+when those are relative too."
+  (uiop:ensure-absolute-pathname
+   pathname (uiop:ensure-absolute-pathname *default-pathname-defaults* #'uiop:getcwd)))
 
 (defun find-url-opener ()
   "The command that opens the URL put after it, a list of strings: *URL-OPENER*, else this
-system's own."
+system's own. A program given as a pathname is named from the root, so that it stays a file and
+is no name looked up on PATH."
   (cond (*url-opener*
-         (mapcar (lambda (word) (if (pathnamep word) (uiop:native-namestring word) word))
-                 (uiop:ensure-list *url-opener*)))
+         (destructuring-bind (program &rest arguments) (uiop:ensure-list *url-opener*)
+           (mapcar (lambda (word) (if (pathnamep word) (uiop:native-namestring word) word))
+                   (cons (if (pathnamep program) (from-the-root program) program)
+                         arguments))))
         ((uiop:os-windows-p) (list "rundll32.exe" "url.dll,FileProtocolHandler"))
         ((uiop:os-macosx-p) (list "open"))
         (t (list "xdg-open"))))
@@ -102,11 +112,17 @@ had to be quoted would not be the one it opens."
 
 (defun shell-program (executable)
   "The command EXECUTABLE stands for as a list of strings, or NIL when its program is no
-file. Second value: what was looked for."
+file. A relative one is named from the root: it was looked for from
+*DEFAULT-PATHNAME-DEFAULTS*, and the process need not be there. Second value: what was looked
+for."
   (destructuring-bind (&optional program &rest arguments) (uiop:ensure-list executable)
     (let ((file (file-designated program)))
-      (values (and file (cons (if (stringp program) program (uiop:native-namestring file))
-                              arguments))
+      (values (and file
+                   (cons (if (and (stringp program)
+                                  (uiop:absolute-pathname-p (uiop:parse-native-namestring program)))
+                             program
+                             (uiop:native-namestring (from-the-root file)))
+                         arguments))
               (or program "ui_flutter_shell")))))
 
 (defun another-executable (name &key cause (target :desktop))
