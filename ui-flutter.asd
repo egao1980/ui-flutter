@@ -68,6 +68,7 @@
                (:file "dart-suite-test")
                (:module "stand-in"
                 :components ((:static-file "harness.lisp")
+                             (:static-file "opener.lisp")
                              (:static-file "shell.lisp"))))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run-suite :ui-flutter/tests)

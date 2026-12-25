@@ -465,3 +465,97 @@ nothing starts."
              (ok (equal (list *page-url*) (lines-of "arg:" (record-lines record)))
                  "without :executable the web target starts the opener"))
         (stopped shell)))))
+
+(deftest an-opener-found-on-path
+  ;; A program every system of its kind has, that ends at once whatever it is given.
+  (let ((name (if (uiop:os-windows-p) "hostname.exe" "true"))
+        (missing "ui-flutter-no-such-opener.exe"))
+    (let ((shell (ufl:launch-shell *page-url* :target :web :executable name)))
+      (unwind-protect
+           (progn
+             (ok (equal (list name *page-url*) (ufl:shell-command shell)))
+             (ok (integerp (ufl:shell-wait shell :timeout 60)) "a bare name on PATH is started"))
+        (stopped shell)))
+    (ok (signals (setf *sink* (ufl:launch-shell *page-url* :target :web :executable missing))
+                 'ufl:shell-not-found)
+        "one that is not there")
+    (let* ((seen nil)
+           (shell (handler-bind ((ufl:shell-not-found
+                                   (lambda (condition)
+                                     (setf seen (ufl:tool-not-found-name condition))
+                                     (use-value name condition))))
+                    (ufl:launch-shell *page-url* :target :web :executable missing))))
+      (unwind-protect
+           (progn
+             (ok (equal missing seen) "the condition names it")
+             (ok (equal (list name *page-url*) (ufl:shell-command shell))
+                 "use-value gives another opener")
+             (ok (integerp (ufl:shell-wait shell :timeout 60))))
+        (stopped shell)))
+    (ok (signals (setf *sink* (ufl:launch-shell *url* :executable name)) 'ufl:shell-not-found)
+        "the desktop shell is a file, never a name on PATH")))
+
+(deftest an-opener-that-is-not-there-is-no-shell
+  (dolist (executable (list "ui-flutter-no-such-opener.exe" "/no/such/place/opener" nil))
+    (let ((text (handler-case (ufl:launch-shell *page-url* :target :web :executable executable)
+                  (ufl:shell-not-found (condition) (princ-to-string condition)))))
+      (testing (format nil "~S" executable)
+        (ok (search "opener of URLs was not found" text))
+        (ok (search "*url-opener*" text :test #'char-equal) "what to set")
+        (ok (not (search "flutter build" text)) "nothing about building a shell")
+        (ok (not (search "*shell-executable*" text :test #'char-equal)))))))
+
+(defun beside (record suffix)
+  "The pathname of the file the stand-in opener with RECORD knows as RECORD and SUFFIX."
+  (uiop:parse-native-namestring
+   (concatenate 'string (uiop:native-namestring record) suffix)))
+
+(defun wait-until (predicate seconds)
+  "The value of PREDICATE once it is true, or NIL after SECONDS."
+  (loop with end = (+ (get-internal-real-time) (* seconds internal-time-units-per-second))
+        thereis (funcall predicate)
+        until (> (get-internal-real-time) end)
+        do (sleep 0.05)))
+
+(defun child-alive-p (record &key (seconds 5))
+  "True when the process the stand-in opener with RECORD started takes a ping within SECONDS."
+  (let ((ping (beside record ".ping")))
+    (write-octets ping (ascii-octets "ping"))
+    (wait-until (lambda () (not (uiop:file-exists-p ping))) seconds)))
+
+(defun release-opener (record)
+  "Let the stand-in opener with RECORD and its child end."
+  (write-octets (beside record ".stop") (ascii-octets "stop")))
+
+(defmacro with-opened-page ((shell record role) &body body)
+  "BODY with SHELL, the page opened with the stand-in opener in ROLE, and its RECORD. At the end
+the opener and the process it started are told to end and waited for."
+  (let ((command (gensym "COMMAND")))
+    `(with-fixtures ((,record shell-record))
+       (with-stand-in (,command "opener" (uiop:native-namestring ,record) ,role)
+         (let ((,shell (ufl:launch-shell *page-url* :target :web :executable ,command)))
+           (unwind-protect (progn ,@body)
+             (release-opener ,record)
+             (ufl:shell-wait ,shell :timeout 30)
+             (wait-until (lambda () (uiop:file-exists-p (beside ,record ".ended"))) 30)
+             (dolist (suffix '(".stop" ".ping" ".ended"))
+               (uiop:delete-file-if-exists (beside ,record suffix)))))))))
+
+(deftest stopping-a-page-kills-no-opener
+  (with-opened-page (shell record "stay")
+    (ok (child-alive-p record :seconds 30) "the opener has started a process")
+    (multiple-value-bind (code seconds)
+        (seconds (lambda () (ufl:stop-shell shell :timeout 1)))
+      (ok (null code) "an opener that outlives the wait has no exit code")
+      (ok (< seconds 20)))
+    (ok (ufl:shell-alive-p shell) "it runs on")
+    (ok (null (ufl:shell-exit-code shell)))
+    (ok (child-alive-p record) "and so does what it started")
+    (release-opener record)
+    (ok (eql 5 (ufl:stop-shell shell :timeout 30)) "it ended by itself: its own exit code")))
+
+(deftest stopping-a-page-kills-no-browser
+  (with-opened-page (shell record "leave")
+    (ok (eql 0 (ufl:stop-shell shell :timeout 60)) "an opener that hands the URL on and ends")
+    (ok (eql 0 (ufl:stop-shell shell)) "stopping twice is the same")
+    (ok (child-alive-p record :seconds 30) "what it started runs on")))
