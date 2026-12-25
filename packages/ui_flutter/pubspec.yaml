@@ -1,0 +1,22 @@
+name: ui_flutter
+description: >-
+  A ui-protocol run shown with Flutter's own widgets: the node store, the
+  catalog from node class to widget, and the UiView widget, over ui_wire.
+version: 0.1.0
+publish_to: none
+repository: https://github.com/egao1980/ui-flutter
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ui_wire:
+    path: ../ui_wire
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  lints: ^6.0.0

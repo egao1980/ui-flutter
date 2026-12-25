@@ -60,6 +60,7 @@ void main() {
     scripts.writeln("  '$name':\n      ${literal(f.readAsStringSync())},");
   }
   scripts.writeln('};');
-  File('test/conformance/scripts.g.dart').writeAsStringSync(scripts.toString());
+  File('lib/src/conformance_scripts.g.dart')
+      .writeAsStringSync(scripts.toString());
   stdout.writeln('${files.length} scripts');
 }

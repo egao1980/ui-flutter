@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:test/test.dart';
 import 'package:ui_wire/ui_wire.dart';
 
-import 'conformance/scripts.g.dart';
+import 'package:ui_wire/conformance_scripts.dart';
 
 void main() {
   final protocol = jsonDecode(protocolJson) as Map<String, Object?>;

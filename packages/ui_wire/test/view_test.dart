@@ -44,6 +44,33 @@ void main() {
     );
   });
 
+  test('a renderer fires on the node it holds, also one with no key', () {
+    final (suite, theirs) = MemoryChannel.pair();
+    final view = WireView()..connect(theirs);
+    suite.send(welcome);
+    suite.send(
+      '{"type":"frame","kind":"tree","commit":1,"seen":0,"ops":['
+      '["create",1,"ui-protocol:button",["label","a"]],'
+      '["create",2,"ui-protocol:button",["label","b"]],'
+      '["insert",0,1,0],["insert",0,2,1]]}',
+    );
+    view.pump();
+    while (suite.receive() != null) {}
+    final second = view.node(2)!;
+    expect(view.fireNode(second, 'click').toString(), 'sent 1');
+    expect((jsonDecode(suite.receive()!) as Map)['events'], [
+      {'id': 1, 'commit': 1, 'handle': 2, 'event': 'click'},
+    ]);
+    suite.send(
+      '{"type":"frame","kind":"ops","commit":2,"from":1,"seen":1,"ops":[["destroy",2]]}',
+    );
+    view.pump();
+    expect(
+      () => view.fireNode(second, 'click'),
+      throwsA(isA<WireError>().having((e) => e.reason, 'reason', 'missing')),
+    );
+  });
+
   test('a detached view fires nothing', () {
     final (view, _) = connected();
     view.close();

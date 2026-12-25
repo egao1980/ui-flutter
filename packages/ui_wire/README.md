@@ -39,4 +39,4 @@ dart test -p chrome               # Chrome, JavaScript
 dart test -p chrome -c dart2wasm  # Chrome, WebAssembly
 ```
 
-`test/conformance/` is a copy of ui-wire's `tests/conformance/protocol.json` and `view/`, with `MANIFEST.sha256` naming the commit it was taken from. After a new copy: `dart run tool/gen_admission.dart`, then `dart format .`. It writes `lib/src/admission.g.dart` and `test/conformance/scripts.g.dart` (the scripts as constants, for the browser, which has no files). `test/data_test.dart` holds both against the files.
+`test/conformance/` is a copy of ui-wire's `tests/conformance/protocol.json` and `view/`, with `MANIFEST.sha256` naming the commit it was taken from. After a new copy: `dart run tool/gen_admission.dart`, then `dart format .`. It writes `lib/src/admission.g.dart` and `lib/src/conformance_scripts.g.dart` (the scripts as constants, for the browser, which has no files). `test/data_test.dart` holds both against the files.

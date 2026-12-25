@@ -1,0 +1,195 @@
+/// A node of the run as a widget, and what a builder is given.
+library;
+
+// Material is still in the SDK; its replacement is a pub.dev package.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:ui_wire/ui_wire.dart';
+
+import 'store.dart';
+
+/// Builds the widget of one node.
+typedef NodeBuilder = Widget Function(NodeContext c);
+
+/// The store and the builders of the views below it.
+class UiScope extends InheritedWidget {
+  const UiScope({
+    super.key,
+    required this.store,
+    required this.builders,
+    required super.child,
+  });
+
+  final UiStore store;
+
+  /// Widget name (the catalog's `widget`) to builder.
+  final Map<String, NodeBuilder> builders;
+
+  static UiScope of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<UiScope>()!;
+
+  @override
+  bool updateShouldNotify(UiScope old) =>
+      old.store != store || old.builders != builders;
+}
+
+/// What a builder reads and does.
+class NodeContext {
+  NodeContext(this.context, this.scope, this.node);
+
+  final BuildContext context;
+  final UiScope scope;
+  final WireNode node;
+
+  UiStore get store => scope.store;
+
+  /// The value of a prop, or null.
+  Object? prop(String name) => node.props[name];
+
+  /// A prop as text, or null when it is not set.
+  String? text(String name) {
+    final v = node.props[name];
+    return v == null ? null : display(v);
+  }
+
+  /// A prop as a number, or null.
+  num? number(String name) {
+    final v = node.props[name];
+    return v is num ? v : null;
+  }
+
+  /// Whether a prop is set to anything but NIL.
+  bool flag(String name) => node.props[name] != null;
+
+  /// The name of a keyword prop (or the string of a string prop), or null.
+  String? keyword(String name) {
+    final v = node.props[name];
+    return v is Kw ? v.name : (v is String ? v : null);
+  }
+
+  /// The widgets of the children, each with its handle as key.
+  List<Widget> children() => [for (final c in node.children) childOf(c)];
+
+  /// The widget of one node.
+  Widget childOf(WireNode n) => store.widgetOf(
+    n.handle,
+    () => NodeWidget(n.handle, key: ValueKey<int>(n.handle)),
+  );
+
+  /// The catalog's widget name of a node, or null for a class it lacks.
+  String? widgetNameOf(WireNode n) => store.catalog[n.nodeClass]?.widget;
+
+  /// Whether the run handles [event] here.
+  bool handles(String event) => store.handles(node, event);
+
+  /// A callback that fires [event], or null when the run does not handle
+  /// it or the control cannot be used now: what `onPressed` takes.
+  VoidCallback? firing(String event, [List<Object?> payload = const []]) =>
+      handles(event) && store.usable(node, event)
+      ? () => fire(event, payload)
+      : null;
+
+  /// Fires [event] when the run handles it.
+  void fire(String event, [List<Object?> payload = const []]) {
+    if (handles(event)) store.fire(node, event, payload);
+  }
+
+  ThemeData get theme => Theme.of(context);
+}
+
+/// A datum as the text a person reads.
+String display(Object? v) => switch (v) {
+  null => '',
+  String s => s,
+  Kw k => k.name,
+  Sym s => s.name,
+  double d when d == d.roundToDouble() && d.abs() < 1e15 => d.toStringAsFixed(
+    1,
+  ),
+  List l => l.map(display).join(' '),
+  _ => v.toString(),
+};
+
+/// The widget of the node with [handle]. It rebuilds when the store says
+/// that node changed, and at no other time.
+class NodeWidget extends StatefulWidget {
+  const NodeWidget(this.handle, {super.key});
+  final int handle;
+
+  @override
+  State<NodeWidget> createState() => _NodeWidgetState();
+}
+
+class _NodeWidgetState extends State<NodeWidget> {
+  UiStore? _store;
+
+  void _changed() => setState(() {});
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final store = UiScope.of(context).store;
+    if (!identical(store, _store)) {
+      _store?.of(widget.handle).removeListener(_changed);
+      _store = store..of(widget.handle).addListener(_changed);
+    }
+  }
+
+  @override
+  void dispose() {
+    _store?.of(widget.handle).removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = UiScope.of(context);
+    final node = scope.store.view.node(widget.handle);
+    if (node == null) return const SizedBox.shrink();
+    if (node.props.containsKey('visible') && node.props['visible'] == null) {
+      return const SizedBox.shrink();
+    }
+    final catalog = scope.store.catalog;
+    final name =
+        catalog[node.nodeClass]?.widget ??
+        (node.children.isEmpty
+            ? catalog.degradeLeaf
+            : catalog.degradeWithChildren);
+    final builder =
+        scope.builders[name] ??
+        scope.builders[node.children.isEmpty
+            ? catalog.degradeLeaf
+            : catalog.degradeWithChildren];
+    final c = NodeContext(context, scope, node);
+    Widget built;
+    try {
+      built = builder == null ? const SizedBox.shrink() : builder(c);
+    } catch (_) {
+      // A prop of a shape the builder does not expect: nothing throws.
+      built = UnknownNode(node.nodeClass);
+    }
+    final a11y = node.props['a11y'];
+    return a11y is String ? Semantics(label: a11y, child: built) : built;
+  }
+}
+
+/// What stands for a node the view cannot show.
+class UnknownNode extends StatelessWidget {
+  const UnknownNode(this.nodeClass, {super.key});
+  final String nodeClass;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: nodeClass,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: ExcludeSemantics(
+        child: Text(nodeClass, style: Theme.of(context).textTheme.bodySmall),
+      ),
+    ),
+  );
+}
