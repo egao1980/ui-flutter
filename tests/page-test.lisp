@@ -1,0 +1,171 @@
+(in-package #:ui-flutter/tests)
+
+;;; The built page, served by serve-shell and driven from Lisp over CDP (cl-stack
+;;; docs/capabilities/ui.md, "UFL web shell contract"): the web build of the shell in a
+;;; headless Chrome and a headless Edge, both where both are installed, against a gallery
+;;; run of this thread. Without a build or without a browser a test is skipped and says
+;;; why; with both it runs. The pages shown hold Latin text only: for another script
+;;; Flutter asks fonts.gstatic.com for a font (the stated limit of the contract).
+
+(defun for-each-browser (program function &rest endpoint-options)
+  "Call FUNCTION with a PAGE of the gallery's PROGRAM in every installed browser, each
+under a TESTING block that names it; skip without a build or a browser."
+  (with-page-prerequisites (build browsers)
+    (dolist (executable browsers)
+      (testing (pathname-name executable)
+        (apply #'call-with-page program executable function endpoint-options)))))
+
+(defun counter-shown (page)
+  "What PAGE shows as the count: the text after 'Count: ', up to the '+' of the button."
+  (let* ((text (page-text page))
+         (start (search "Count: " text)))
+    (and start
+         (subseq text (+ start 7) (position #\+ text :start start)))))
+
+(deftest the-page-attaches-by-itself
+  ;; Nothing is typed: the page takes the wire from its own address and says hello.
+  (for-each-browser
+   :counter
+   (lambda (page)
+     (ok (page-until page (lambda () (page-attached-p page)))
+         "the run has a view, attached over the wire")
+     (ok (eql 1 (length (ui:ui-views (page-run page)))) "one view")
+     (ok (enable-semantics page))
+     (ok (page-shows page "Counter") "the page shows the window's title")
+     (ok (page-shows page "Count: 0") "and the text of the run")
+     (ok (member (ufl:served-shell-wire-url (page-served page)) (page-requests page)
+                 :test #'string=)
+         "the WebSocket is /ws of the page's own origin")
+     (ok (equal (page-origin page) (page-js page "location.href"))
+         "the address of the page holds nothing but the origin"))))
+
+(deftest the-page-asks-no-other-host
+  (for-each-browser
+   :counter
+   (lambda (page)
+     (ok (page-until page (lambda () (page-attached-p page))))
+     (ok (enable-semantics page))
+     (ok (page-shows page "Count: 0"))
+     (ok (tap page "[role=button]" "+"))
+     (ok (page-shows page "Count: 1"))
+     (ok (null (foreign-requests page))
+         (format nil "every request is of the page's origin~@[, but: ~{~A~^ ~}~]"
+                 (foreign-requests page)))
+     (dolist (name '("" "flutter_bootstrap.js" "main.dart.js" "assets/FontManifest.json"
+                     "assets/fonts/Roboto-Regular.ttf"))
+       (ok (requested-p page name) (format nil "/~A was asked of the listener" name)))
+     (ok (some (lambda (url)
+                 (and (uiop:string-prefix-p (concatenate 'string (page-origin page) "canvaskit/")
+                                            url)
+                      (uiop:string-suffix-p url ".wasm")))
+               (page-requests page))
+         "the renderer came from the listener, not from a CDN"))))
+
+(deftest the-page-logs-no-error
+  ;; A refused request, a violation of the page's Content-Security-Policy and a failed
+  ;; load are log entries of level error; an uncaught exception is its own event.
+  (for-each-browser
+   :counter
+   (lambda (page)
+     (ok (page-until page (lambda () (page-attached-p page))))
+     (ok (enable-semantics page))
+     (ok (page-shows page "Count: 0"))
+     (ok (tap page "[role=button]" "+"))
+     (ok (page-shows page "Count: 1"))
+     (ok (null (page-errors page))
+         (format nil "no error in the console and no uncaught exception~@[, but: ~S~]"
+                 (page-errors page))))))
+
+(deftest a-click-reaches-the-run-and-comes-back
+  (for-each-browser
+   :counter
+   (lambda (page)
+     (let ((run (page-run page)))
+       (ok (page-until page (lambda () (page-attached-p page))))
+       (ok (eql 0 (ui:ui-model run)) "the run starts at 0")
+       (ok (enable-semantics page))
+       (ok (page-shows page "Count: 0"))
+       (ok (tap page "[role=button]" "+") "a mouse click on the + of the page")
+       (ok (page-until page (lambda () (eql 1 (ui:ui-model run))))
+           "view to run: the model of the run is 1")
+       (ok (page-shows page "Count: 1") "run to view: the page shows the new count")
+       (ok (tap page "[role=button]" "+"))
+       (ok (page-until page (lambda () (eql 2 (ui:ui-model run)))))
+       (ok (page-shows page "Count: 2"))
+       (ok (tap page "[role=button]" "-") "the - of the page")
+       (ok (page-until page (lambda () (eql 1 (ui:ui-model run)))))
+       (ok (page-shows page "Count: 1"))
+       (ok (equal "1" (counter-shown page)))
+       (let ((file (save-screenshot page (page-name page "counter"))))
+         (ok (png-file-p file) (format nil "a screenshot for the demo: ~A" file)))))))
+
+(deftest a-form-filled-in-the-page-reaches-the-run
+  (for-each-browser
+   :form
+   (lambda (page)
+     (let ((run (page-run page)))
+       (flet ((model (key) (getf (ui:ui-model run) key)))
+         (ok (page-until page (lambda () (page-attached-p page))))
+         (ok (enable-semantics page))
+         (ok (page-shows page "Not saved"))
+         (ok (type-into page "Name" "Ada") "typed into the field Name")
+         (ok (page-until page (lambda () (equal "Ada" (model :name))))
+             "the run has the text")
+         (ok (tap page "[role=checkbox]" "Newsletter"))
+         (ok (page-until page (lambda () (model :news))) "and the checkbox")
+         (ok (tap page "[role=button]" "Save"))
+         (ok (page-until page (lambda () (model :saved))) "the form was submitted to the run")
+         (ok (equal "Ada" (getf (model :saved) :name)) "with the name as a field of the form")
+         (ok (page-shows page "Saved Ada") "and the page shows what the run answered")
+         (ok (null (foreign-requests page)))
+         (ok (null (page-errors page)))
+         (let ((file (save-screenshot page (page-name page "form"))))
+           (ok (png-file-p file) (format nil "a screenshot for the demo: ~A" file))))))))
+
+(defparameter *page-token* "s3cret-of-the-page-test")
+
+(deftest a-run-that-asks-for-a-token
+  ;; The page says hello without a token, is refused, and shows its connect screen with
+  ;; the reason; the token typed there travels in the next hello and nowhere else.
+  (let ((hellos '()))
+    (for-each-browser
+     :counter
+     (lambda (page)
+       (let ((run (page-run page)))
+         (ok (enable-semantics page))
+         (ok (page-shows page "Refused") "the connect screen says the hello was refused")
+         (ok (null (ui:ui-views run)) "the run has no view")
+         (ok (and hellos (null (getf (first hellos) :token)))
+             "the page had no token to say")
+         (ok (type-into page "Token (if the run asks for one)" *page-token*))
+         (ok (tap page "[role=button]" "Connect"))
+         (ok (page-until page (lambda () (page-attached-p page)))
+             "with the token typed, the view attaches")
+         (ok (equal *page-token* (getf (first hellos) :token)) "the token was in the hello")
+         (ok (page-shows page "Count: 0"))
+         (ok (not (search *page-token* (page-text page))) "the page does not show the token")
+         (ok (notany (lambda (url) (search *page-token* url)) (page-requests page))
+             "no URL the page asked for holds the token")
+         (ok (equal (page-origin page) (page-js page "location.href"))
+             "nor does the page's address")
+         (ok (equal "[[],[],\"\"]"
+                    (page-js page "JSON.stringify([Object.keys(localStorage), Object.keys(sessionStorage), document.cookie])"))
+             "the browser's storage and cookies are empty")
+         (setf hellos '())))
+     :authenticate (lambda (hello)
+                     (push (copy-list hello) hellos)
+                     (and (equal *page-token* (getf hello :token)) "Ada")))))
+
+(deftest the-browser-is-gone-after-a-page-run
+  (with-page-prerequisites (build browsers)
+    (dolist (executable browsers)
+      (testing (pathname-name executable)
+        (setf *last-browser-process* nil)
+        (let ((port nil))
+          (call-with-page :counter executable
+                          (lambda (page)
+                            (setf port (port-of (page-served page)))
+                            (ok (process:alive-p *last-browser-process*)
+                                "the browser runs while the page is open")))
+          (ok (not (process:alive-p *last-browser-process*)) "the browser has ended")
+          (ok (not (serving-p port)) "and the listener is stopped"))))))
