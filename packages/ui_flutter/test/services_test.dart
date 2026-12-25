@@ -1,5 +1,4 @@
-// PROVISIONAL trees, as in vocabulary_test.dart: `link` and `file-chooser`
-// are written from the capability brief, not recorded from a Lisp run.
+// The nodes that use a service of the view: `link` and `file-chooser`.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_flutter/ui_flutter.dart';
 import 'package:ui_wire/ui_wire.dart';
@@ -154,7 +153,7 @@ void main() {
           'Pick',
           'multiple',
           true,
-          'initial-directory',
+          'directory',
           r'C:\data',
           'filters',
           [

@@ -132,6 +132,10 @@ class Rig {
 
 Map<String, Object?> kw(String name) => {r'$kw': name};
 
+Map<String, Object?> cons(Object? car, Object? cdr) => {
+  r'$cons': [car, cdr],
+};
+
 /// The window, the field, the button and the text of ui-wire's suite.
 List<Object?> suiteTree() => [
   [

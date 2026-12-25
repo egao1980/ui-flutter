@@ -1,8 +1,7 @@
-// PROVISIONAL. The trees here are written by hand from the UFL contract's
-// table, not recorded from a Lisp run. They show that every widget of the
-// catalog builds and fires what the catalog says. They do not show that
-// the props and payloads are ui-protocol's: the golden sessions generated
-// in Lisp replace this file.
+// The widgets of the catalog: each builds, each reads the props a recorded
+// session gives, and each event of the catalog is fired by its gesture. The
+// shapes of props and payloads are those of the golden sessions
+// (../ui_wire/test/golden/), which golden_widget_test.dart plays.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -29,7 +28,13 @@ void main() {
       }
       expect(standardBuilders, contains(catalog.degradeWithChildren));
       expect(standardBuilders, contains(catalog.degradeLeaf));
-      expect(catalog.classes.length, 30);
+      for (final entry in catalog.degraded.entries) {
+        expect(standardBuilders, contains(entry.value), reason: entry.key);
+        expect(catalog.classes, isNot(contains(entry.key)));
+      }
+      for (final entry in catalog.classes.values) {
+        expect(entry.role, isNotNull, reason: entry.nodeClass);
+      }
       expect(catalog.reportedProp('ui-protocol:text-input', 'change'), 'value');
       expect(catalog.reportedProp('ui-protocol:button', 'click'), isNull);
     },
@@ -282,13 +287,13 @@ void main() {
           'People',
           'columns',
           [
-            ['name', 'Name'],
-            ['age', 'Age'],
+            [kw('header'), 'Name', kw('name'), 'name', kw('sortable'), true],
+            [kw('header'), 'Age', kw('name'), 'age', kw('sortable'), true],
           ],
           'rows',
           [
-            ['Ada', 36],
-            ['Bo', 41],
+            [4, 'Ada', '36'],
+            [7, 'Bo', '41'],
           ],
           'sort',
           'name',
@@ -320,7 +325,8 @@ void main() {
     expect(rig.events().single, containsPair('payload', [2]));
     await tester.tap(find.text('Bo'));
     await tester.pump();
-    expect(rig.events().single, containsPair('payload', [1]));
+    // The index the run gave the row, not its place on the page.
+    expect(rig.events().single, containsPair('payload', [7]));
   });
 
   testWidgets('a form submits its named fields, the field kinds build', (
@@ -617,10 +623,7 @@ void main() {
           'kind',
           kw('info'),
           'buttons',
-          [
-            ['Yes', kw('yes')],
-            ['No', kw('no')],
-          ],
+          [cons('Yes', kw('yes')), cons('No', kw('no'))],
           'on-close',
           [kw('answered')],
         ],
@@ -629,7 +632,9 @@ void main() {
     ]);
     expect(find.text('Sure?'), findsOneWidget);
     await tester.tap(find.text('No'));
-    expect(rig.events().single, containsPair('payload', [kw('no')]));
+    final answer = rig.events().single;
+    expect(answer, containsPair('event', 'button'));
+    expect(answer, containsPair('payload', ['No']));
   });
 
   testWidgets('a collection shows the rows it has and asks for the rest', (
