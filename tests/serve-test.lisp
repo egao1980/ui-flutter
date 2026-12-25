@@ -194,6 +194,54 @@ NIL and the channel when that did not happen."
         (ok (equal "default-src 'none'"
                    (header (http port "/") "content-security-policy")))))))
 
+(defun call-with-file-held (pathname function)
+  "Call FUNCTION while another process holds PATHNAME open and shares it with nobody, as a build
+that writes it may. Windows only."
+  (let ((holder (process:launch
+                 (list "powershell.exe" "-NoProfile" "-NonInteractive" "-Command"
+                       (format nil "$f = [IO.File]::Open('~A', 'Open', 'Read', 'None'); [Console]::Out.WriteLine('held'); [void][Console]::In.ReadLine(); $f.Close()"
+                               (uiop:native-namestring pathname)))
+                 :input :stream :output :stream :external-format :utf-8)))
+    (unwind-protect
+         (progn
+           (loop for line = (read-line (process:stdout holder) nil)
+                 while line
+                 until (search "held" line)
+                 finally (assert line () "The file could not be held open."))
+           (funcall function))
+      (close (process:stdin holder))
+      (process:wait holder :timeout 30))))
+
+(deftest a-file-that-cannot-be-read
+  (if (not (uiop:os-windows-p))
+      (skip "only Windows refuses to open a file another process holds")
+      (with-small-site (served port)
+        (let ((build (ufl:served-shell-build served))
+              (large (make-array 200000 :element-type '(unsigned-byte 8) :initial-element 65)))
+          ;; a file over 64 KiB is streamed: it is opened when the answer is written
+          (write-octets (merge-pathnames "large.js" build) large)
+          (loop for (name octets) in (list (list "flutter.js" (small-build-octets "flutter.js"))
+                                           (list "large.js" large))
+                for target = (concatenate 'string "/" name)
+                do (testing name
+                     (let ((answer (call-with-file-held (merge-pathnames name build)
+                                                        (lambda () (http port target)))))
+                       (ok (eql 500 (answer-status answer)))
+                       (ok (equal ufl:*shell-content-security-policy*
+                                  (header answer "content-security-policy"))
+                           "the policy")
+                       (ok (equal "nosniff" (header answer "x-content-type-options")) "nosniff")
+                       (ok (equal "no-referrer" (header answer "referrer-policy"))
+                           "no referrer")
+                       (ok (equal "no-store" (header answer "cache-control")) "nobody keeps it")
+                       (ok (equal "text/plain; charset=utf-8" (header answer "content-type")))
+                       (ok (null (header answer "etag")))
+                       (ok (equal "Internal Server Error" (answer-text answer))
+                           "a fixed text: no name of the file, nothing of the condition"))
+                     (let ((answer (http port target)))
+                       (ok (eql 200 (answer-status answer)) "served once it can be read")
+                       (ok (equalp octets (answer-body answer))))))))))
+
 (defun leak-p (answer)
   "True when ANSWER holds the text of a file that is not served."
   (let ((text (answer-text answer)))
