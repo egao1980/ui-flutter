@@ -1,0 +1,42 @@
+# ui_wire
+
+The view end of [ui-wire](https://github.com/egao1980/ui-wire) 1.0 in Dart: what a view outside the Lisp image does with the messages of a run. Pure Dart, no Flutter, no pub.dev package at run time. Not published (`publish_to: none`).
+
+| Library | Holds |
+|---------|-------|
+| `values.dart` | wire values: `Kw`, `Sym`, `Ratio`, `Char`, `Cons`, `Vec`, `encodeValue`, `decodeValue` |
+| `messages.dart` | the message table, `encodeMessage`, `decodeMessage`, ops, rules, results |
+| `admission.dart` | what the view does with a message in a state; the rows are generated from `protocol.json` |
+| `channel.dart` | `WireChannel`, `MemoryChannel`, `BufferedChannel` |
+| `ws.dart` | `connectWebSocket(uri)`: `dart:io` on the VM and on desktop, the browser's `WebSocket` on the web |
+| `view.dart` | `WireView`: tree, frames, events, the outbox, the return, a new run |
+| `conformance.dart` | the player for ui-wire's `view/*.json` scripts, `ConformanceHarness`, `WireViewHarness` |
+
+```dart
+final view = WireView(principal: 'Ada', token: token, reports: {'change': 'value'});
+final channel = await connectWebSocket(Uri.parse('ws://127.0.0.1:7000/'));
+channel.onActivity = view.pump;
+view.onChange = () { /* redraw from view.tree; view.takeChanges() says what changed */ };
+view.connect(channel);
+// the user typed:
+view.fire(['window', 'name'], 'change', ['Ada']);
+```
+
+## Platforms
+
+Everything but `src/ws_io.dart` is free of `dart:io`; `ws.dart` picks the transport with a conditional import. The browser transport is written against `dart:js_interop` only, so it compiles to JavaScript and to WebAssembly.
+
+On the JavaScript build a number with no fraction is an `int` (`2.0` reads as `2`), as everywhere in Dart on JavaScript. Integers at or past 2^53 travel as `$int` and are `BigInt` on every platform.
+
+## Tests
+
+From this directory:
+
+```
+dart pub get
+dart test                         # the VM
+dart test -p chrome               # Chrome, JavaScript
+dart test -p chrome -c dart2wasm  # Chrome, WebAssembly
+```
+
+`test/conformance/` is a copy of ui-wire's `tests/conformance/protocol.json` and `view/`, with `MANIFEST.sha256` naming the commit it was taken from. After a new copy: `dart run tool/gen_admission.dart`, then `dart format .`. It writes `lib/src/admission.g.dart` and `test/conformance/scripts.g.dart` (the scripts as constants, for the browser, which has no files). `test/data_test.dart` holds both against the files.
