@@ -99,15 +99,26 @@ void main() {
     });
 
     testWidgets('Save carries the values of the fields', (tester) async {
+      final age = find.widgetWithText(TextField, 'Age');
       start(formUrl);
       await waitFor(tester, save);
       await tester.enterText(name, 'Grace');
+      await tester.enterText(age, '36');
+      if (!newsletter(tester)) await tester.tap(find.byType(Checkbox));
+      await tester.tap(find.byType(DropdownButton<String>));
+      await waitFor(tester, find.text('green'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text('green').last);
+      await tester.pump(const Duration(milliseconds: 500));
       await tapSave(tester);
       // The run prints name, age, newsletter and colour.
-      await waitFor(
-        tester,
-        find.textContaining(RegExp(r'^Saved Grace, .*, red$')),
-      );
+      await waitFor(tester, find.text('Saved Grace, 36, on, green'));
+
+      // An empty field is "", an unchecked box is not in the plist.
+      await tester.enterText(age, '');
+      await tester.tap(find.byType(Checkbox));
+      await tapSave(tester);
+      await waitFor(tester, find.text('Saved Grace, , NIL, green'));
     });
   }, skip: formUrl.isEmpty ? 'no --dart-define=UI_WIRE_FORM_URL=ws://…' : null);
 }

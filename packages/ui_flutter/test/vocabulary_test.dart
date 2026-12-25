@@ -381,7 +381,7 @@ void main() {
         'create',
         7,
         'ui-protocol:checkbox',
-        ['name', 'ok', 'label', 'OK', 'checked', true],
+        ['name', 'ok', 'label', 'OK', 'checked', true, 'value', 'on'],
       ],
       [
         'create',
@@ -406,7 +406,10 @@ void main() {
       'handle': 2,
       'event': 'submit',
       'payload': [
-        ['who', 'Ada', 'n', '42', 'd', '2026-12-25', 'note', '', 'ok', true],
+        [
+          ...[kw('who'), 'Ada', kw('n'), '42', kw('d'), '2026-12-25'],
+          ...[kw('note'), '', kw('ok'), 'on'],
+        ],
       ],
     });
     await tester.showKeyboard(find.widgetWithText(TextField, 'Who *'));
@@ -414,6 +417,97 @@ void main() {
     expect(rig.events().single, containsPair('event', 'submit'));
   });
 
+  // As ui-act's :submit builds the plist, and as a live run of the gallery's
+  // form took it.
+  testWidgets('a submit: each kind of field, given and empty', (tester) async {
+    final rig = Rig(tester);
+    await rig.start([
+      ['create', 1, 'ui-protocol:window', []],
+      [
+        'create',
+        2,
+        'ui-protocol:form',
+        ['on-submit', kw('save')],
+      ],
+      [
+        'create',
+        3,
+        'ui-protocol:text-input',
+        ['name', 'First-Name', 'value', null, 'on-change', kw('n')],
+      ],
+      [
+        'create',
+        4,
+        'ui-protocol:number-input',
+        ['name', 'age', 'value', 36],
+      ],
+      [
+        'create',
+        5,
+        'ui-protocol:checkbox',
+        ['name', 'news', 'checked', null, 'value', 'on', 'on-change', kw('c')],
+      ],
+      [
+        'create',
+        6,
+        'ui-protocol:select-input',
+        [
+          ...['name', 'color', 'value', 'red', 'on-change', kw('s')],
+          ...[
+            'options',
+            ['red', 'green'],
+          ],
+        ],
+      ],
+      [
+        'create',
+        7,
+        'ui-protocol:select-input',
+        [
+          ...['name', 'size', 'value', null],
+          ...[
+            'options',
+            ['s', 'm'],
+          ],
+        ],
+      ],
+      [
+        'create',
+        8,
+        'ui-protocol:submit-button',
+        ['label', 'Send', 'name', 'go', 'value', '1'],
+      ],
+      ...under(2, [3, 4, 5, 6, 7, 8]),
+      ...under(1, [2]),
+      ['insert', 0, 1, 0],
+    ]);
+    rig.sent();
+    Future<Object?> submitted() async {
+      await tester.tap(find.text('Send'));
+      await tester.pump();
+      final submit = rig.events().singleWhere((e) => e['event'] == 'submit');
+      return (submit['payload'] as List).single;
+    }
+
+    // An empty field is "", an unchecked box is left out, and the button is
+    // no field.
+    expect(await submitted(), [
+      ...[kw('first-name'), '', kw('age'), 36],
+      ...[kw('color'), 'red', kw('size'), ''],
+    ]);
+
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tester.tap(find.text('red'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('green').last);
+    await tester.pump(const Duration(seconds: 1));
+    // A checked box is its value, not T.
+    expect(await submitted(), [
+      ...[kw('first-name'), '', kw('age'), 36, kw('news'), 'on'],
+      ...[kw('color'), 'green', kw('size'), ''],
+    ]);
+  });
   testWidgets('menus, a dialog and an alert are part of their window', (
     tester,
   ) async {
