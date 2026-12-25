@@ -452,19 +452,19 @@ Widget _button(NodeContext c) => ElevatedButton(
   child: Text(c.text('label') ?? ''),
 );
 
-/// The named fields below [form], as a flat list of name and value.
+/// The fields below [form], in tree order, as the plist `on-submit` takes:
+/// the name as a keyword, then the value, `''` for none. A checkbox gives
+/// its `value` prop, and only while it is checked. A submit button's name
+/// is no field.
 List<Object?> formFields(WireNode form) {
   final out = <Object?>[];
   void walk(WireNode n) {
     final name = n.props['name'];
-    if (name is String) {
+    final given = !n.props.containsKey('checked') || n.props['checked'] != null;
+    if (name is String && given && n.nodeClass != 'ui-protocol:submit-button') {
       out
-        ..add(name)
-        ..add(
-          n.props.containsKey('checked')
-              ? n.props['checked']
-              : n.props['value'],
-        );
+        ..add(Kw(name.toLowerCase()))
+        ..add(n.props['value'] ?? '');
     }
     n.children.forEach(walk);
   }
