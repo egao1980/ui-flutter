@@ -64,7 +64,9 @@ The process ends with code 0 when its standard input does.
 (ui-flutter:stop-shell *shell*)
 ```
 
-It starts `*shell-executable*`, or the Windows shell built in `app/` (`flutter build windows`). The token is written to the shell's standard input and is kept nowhere: not in the command, the URL, the `shell` object or a condition. `:token` is a string of one line or a function of no arguments that returns one. A string is an argument of the call, so a backtrace shows it in the frames of `launch-shell` and its caller. A function is called once, when the shell is there to read, and keeps the token out of every frame's arguments. A token with a line end is refused, and a shell that does not read its token within `:token-timeout` seconds (10) is killed: `shell-token-timeout`. A URL without a host or with a control character is refused, and one with a query, a fragment or user info, where a credential could end up by mistake.
+It starts `*shell-executable*`, or the Windows shell built in `app/` (`flutter build windows`). The token is written to the shell's standard input and is kept nowhere: not in the command, the URL, the `shell` object or a condition. `:token` is a string of one line or a function of no arguments that returns one. A string is an argument of the call, so a backtrace shows it in the frames of `launch-shell` and its caller. A function is called once, when the shell is there to read, and keeps the token out of every frame's arguments. A token with a line end is refused, and a shell that does not read its token within `:token-timeout` seconds (10) is killed: `shell-token-timeout`.
+
+The URL of a shell, and of a page below, is checked before anything starts (`shell-url-error`, restart `use-value`). It needs a host. A query, a fragment or user info is refused, since a credential could end up there by mistake. So is every character a command line would quote or expand: blanks, control characters, quotes, backslashes, `&`, `|`, `^`, `<`, `>`, a `%` that does not begin a two-digit escape, and anything that is not ASCII. Give a host in another script in its `xn--` form.
 
 ### The web shell
 

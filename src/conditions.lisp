@@ -106,7 +106,7 @@ after it was killed. Restart CONTINUE: kill it again and wait as long again.")
 (define-condition shell-url-error (ui-flutter-error)
   ((url :initarg :url :reader shell-url-error-url))
   (:documentation "URL is none a shell is started on. Restart USE-VALUE: another URL.")
-  (:report "The URL of a shell is a string that begins with ws:// or wss:// (of a page, for the target :WEB: http:// or https://), names a host, and has no query, no fragment, no user info (no ?, # or @) and no control character."))
+  (:report "The URL of a shell is a string that begins with ws:// or wss:// (of a page, for the target :WEB: http:// or https://), names a host, has no query, no fragment and no user info (no ?, # or @), and is written in the ASCII characters of a URL: no space, no quote, no backslash, no & and no % but before two hex digits. A host in another script is given in its xn-- form."))
 
 (define-condition shell-target-not-built (ui-flutter-error)
   ((target :initarg :target :reader shell-target-not-built-target))

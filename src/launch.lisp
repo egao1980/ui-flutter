@@ -45,18 +45,52 @@ to the browser and ends by itself."))
   (print-unreadable-object (shell stream :type t :identity t)
     (princ (shell-url shell) stream)))
 
+(defun ascii-alphanumeric-p (character)
+  (and (< (char-code character) 128) (alphanumericp character)))
+
+(defun url-host-end (url start)
+  "The end of the host at START of URL, a name or an address in brackets, or NIL when there is
+none. A name is in ASCII: an internationalized one in its xn-- form."
+  (if (eql start (position #\[ url :start start))
+      (let ((end (position #\] url :start start)))
+        (and end
+             (find #\: url :start start :end end)
+             (loop for index from (1+ start) below end
+                   always (find (char url index) "0123456789abcdefABCDEF:."))
+             (1+ end)))
+      (let* ((end (or (position-if (lambda (character) (find character "/:")) url :start start)
+                      (length url)))
+             (name (subseq url start end)))
+        (and (some #'ascii-alphanumeric-p name)
+             (every (lambda (character)
+                      (or (ascii-alphanumeric-p character) (find character "-._~")))
+                    name)
+             end))))
+
+(defun url-text-p (text)
+  "True when TEXT, the port and path of a URL, holds only characters of RFC 3986 that mean
+nothing on a command line: no & and no ', which it allows, and % only before two hex digits."
+  (loop with length = (length text)
+        for index from 0 below length
+        for character = (char text index)
+        always (if (char= character #\%)
+                   (and (< (+ index 2) length)
+                        (digit-char-p (char text (+ index 1)) 16)
+                        (digit-char-p (char text (+ index 2)) 16))
+                   (or (ascii-alphanumeric-p character)
+                       (find character "-._~!$()*+,;=:/")))))
+
 (defun shell-url-p (url schemes)
-  "True when URL is a string that begins with one of SCHEMES, has a host, and nothing that could
-carry a credential or break a command line."
-  (flet ((refused-p (character)
-           (let ((code (char-code character)))
-             (or (find character "?#@") (< code 32) (<= 127 code 159)))))
-    (when (and (stringp url) (notany #'refused-p url))
-      (let ((scheme (find-if (lambda (scheme) (uiop:string-prefix-p scheme url)) schemes)))
-        (when scheme
-          (let* ((start (length scheme))
-                 (end (position-if (lambda (character) (find character "/:")) url :start start)))
-            (< start (or end (length url)))))))))
+  "True when URL is a string that begins with one of SCHEMES and has a host, with nothing after
+it that could carry a credential (a query, a fragment, user info) or that a command line would
+quote or expand. rundll32 hands on the rest of its command line as it stands, so a URL that
+had to be quoted would not be the one it opens."
+  (let* ((scheme (and (stringp url)
+                      (find-if (lambda (scheme) (uiop:string-prefix-p scheme url)) schemes)))
+         (end (and scheme (url-host-end url (length scheme)))))
+    (and end
+         (or (= end (length url)) (find (char url end) ":/"))
+         (url-text-p (subseq url end)))))
 
 (defun checked-shell-url (url schemes)
   (loop until (shell-url-p url schemes)
