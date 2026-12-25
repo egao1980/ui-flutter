@@ -370,6 +370,51 @@ that writes it may. Windows only."
           "no page comes before not self-contained")))
   (ok (subtypep 'ufl:web-build-not-self-contained 'ufl:web-build-error)))
 
+(defun bootstrap-problems (local &optional (load "_flutter.loader.load();"))
+  "WEB-BUILD-PROBLEMS of a small build whose bootstrap has the text LOCAL as the last member of
+its configuration and LOAD after it."
+  (with-small-build (build :bootstrap
+                           (format nil "(()=>{var u=\"https://www.gstatic.com/flutter-canvaskit\",f=c=>c.canvasKitBaseUrl?c.canvasKitBaseUrl:u;})();~%_flutter.buildConfig = {\"engineRevision\":\"0\",~A};~%~A~%"
+                                   local load))
+    (ufl:web-build-problems build)))
+
+(deftest a-bootstrap-that-asks-elsewhere
+  (let ((local "\"useLocalCanvasKit\":true"))
+    (ok (null (bootstrap-problems local)) "the loader's own code names the setting and the CDN")
+    (testing "CanvasKit from an address of its own"
+      (dolist (load '("_flutter.loader.load({config:{canvasKitBaseUrl:\"https://www.gstatic.com/flutter-canvaskit/0/\"}});"
+                      "_flutter.loader.load({config: {renderer: 'canvaskit', \"canvasKitBaseUrl\" : '/elsewhere/'}});"
+                      "const config = {}; config.canvasKitBaseUrl = base; _flutter.loader.load({config});"))
+        (ok (member "canvasKitBaseUrl" (bootstrap-problems local load) :test #'equal) load)))
+    (testing "another setting that names a host"
+      (ok (equal '("https://fonts.example/s/")
+                 (bootstrap-problems local "_flutter.loader.load({config:{fontFallbackBaseUrl:'https://fonts.example/s/'}});")))
+      (ok (equal '("http://127.0.0.1:9/")
+                 (bootstrap-problems local "_flutter.loader.load({config:{entrypointBaseUrl:\"http://127.0.0.1:9/\"}});"))))
+    (testing "the flag in a comment says nothing"
+      (dolist (comment '("// \"useLocalCanvasKit\":true" "/* \"useLocalCanvasKit\":true */"
+                         "/* it's here:~% \"useLocalCanvasKit\":true */"))
+        (ok (equal '("useLocalCanvasKit")
+                   (bootstrap-problems "\"useLocalCanvasKit\":false" (format nil comment)))
+            comment)))
+    (testing "nor does an address in a comment"
+      (ok (null (bootstrap-problems local (format nil "// canvasKitBaseUrl: \"https://cdn.example/\"~%_flutter.loader.load(); /* see https://docs.example/ */")))))
+    (ok (null (bootstrap-problems "\"useLocalCanvasKit\" : true")) "blanks do not count")
+    (ok (null (bootstrap-problems "\"note\":\"a \\\" // b\",\"useLocalCanvasKit\":true"))
+        "two slashes in a string begin no comment")))
+
+(deftest half-a-build
+  (with-small-build (build :without '("flutter.js"))
+    (ok (equal '("flutter.js") (ufl:web-build-problems build))))
+  (let ((renderer '("canvaskit/canvaskit.wasm" "canvaskit/canvaskit.js"
+                    "canvaskit/chromium/canvaskit.wasm" "canvaskit/chromium/canvaskit.js")))
+    (with-small-build (build :without renderer)
+      (ok (null (uiop:directory-exists-p (merge-pathnames "canvaskit/" build))))
+      (ok (equal renderer (ufl:web-build-problems build)) "no directory canvaskit/ at all"))
+    (with-small-build (build :without (cddr renderer))
+      (ok (equal (cddr renderer) (ufl:web-build-problems build))
+          "without the variant Chrome and Edge load"))))
+
 (deftest stopping-what-is-served
   (with-small-build (build)
     (with-gallery-run (run endpoint :counter)

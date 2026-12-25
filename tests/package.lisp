@@ -260,6 +260,7 @@ code names the CDN in every build, the build's configuration says to use the loc
     ("icons/Icon-192.png" . "not really a png either")
     ("canvaskit/canvaskit.js" . "export default function(){}")
     ("canvaskit/canvaskit.wasm" . "not really wasm")
+    ("canvaskit/chromium/canvaskit.js" . "export default function(){}")
     ("canvaskit/chromium/canvaskit.wasm" . "not really wasm, chromium")
     ("assets/FontManifest.json" . "[]")
     ("assets/fonts/MaterialIcons-Regular.otf" . "not really a font")
