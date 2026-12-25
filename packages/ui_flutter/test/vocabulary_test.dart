@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_flutter/ui_flutter.dart';
+import 'package:ui_wire/ui_wire.dart';
 
 import 'rig.dart';
 
@@ -39,6 +40,49 @@ void main() {
       expect(catalog.reportedProp('ui-protocol:button', 'click'), isNull);
     },
   );
+
+  test('a handler nothing fires is unsupported, with its reason', () {
+    final catalog = Catalog.standard;
+    expect(catalog.unsupported.keys, [
+      'ui-protocol:tray',
+      'ui-protocol:tree-item',
+      'ui-protocol:window',
+    ]);
+    for (final MapEntry(key: name, value: handlers)
+        in catalog.unsupported.entries) {
+      for (final MapEntry(key: prop, value: reason) in handlers.entries) {
+        expect(prop, startsWith('on-'), reason: name);
+        expect(reason, isNotEmpty, reason: '$name $prop');
+        expect(
+          catalog[name]?.events.keys ?? const <String>[],
+          isNot(contains(prop.substring(3))),
+          reason: name,
+        );
+      }
+    }
+    for (final entry in catalog.classes.values) {
+      expect(
+        [...entry.props, ...entry.ignored].where((p) => p.startsWith('on-')),
+        isEmpty,
+        reason: entry.nodeClass,
+      );
+    }
+    final mine = catalog.withEntry('my:gauge', {'widget': 'gauge'});
+    expect(mine.unsupported, catalog.unsupported);
+  });
+
+  test('the fields of a form: a checkbox or a switch only while it is on', () {
+    WireNode node(String name, Map<String, Object?> props) =>
+        WireNode(1, 'ui-protocol:$name', props);
+    final form = node('form', {});
+    form.children.addAll([
+      node('text-input', {'name': 'who', 'value': null}),
+      node('switch', {'name': 'off', 'value': 'on', 'checked': null}),
+      node('switch', {'name': 'dark', 'value': 'on', 'checked': true}),
+      node('checkbox', {'name': 'none', 'value': 'on', 'checked': null}),
+    ]);
+    expect(formFields(form), [Kw('who'), '', Kw('dark'), 'on']);
+  });
 
   test('an application adds a class to the catalog', () {
     final mine = Catalog.standard.withEntry('my:gauge', {

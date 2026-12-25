@@ -5,7 +5,8 @@
                     (#:wire #:ui-wire) (#:conf #:ui-wire.conformance)
                     (#:ui #:ui-protocol) (#:gallery #:stack-ui-gallery)
                     (#:json #:json-protocol) (#:yaml #:yaml-protocol)
-                    (#:crypto #:crypto-protocol) (#:process #:process-protocol)))
+                    (#:crypto #:crypto-protocol) (#:process #:process-protocol)
+                    (#:encoding #:encoding-protocol) (#:bt #:bordeaux-threads)))
 (in-package #:ui-flutter/tests)
 
 ;;; The contract of the Lisp side of slice UFL (cl-stack docs/capabilities/ui.md, "UFL Lisp
@@ -35,6 +36,13 @@ the line ends, the files are LF in the repository."
 (defun file-text (pathname)
   "The text of PATHNAME, UTF-8, with every carriage return left out."
   (remove #\Return (uiop:read-file-string pathname :external-format :utf-8)))
+
+(defun raw-octets (pathname)
+  "The bytes of PATHNAME as they are, line ends included."
+  (with-open-file (in pathname :element-type '(unsigned-byte 8))
+    (let ((octets (make-array (file-length in) :element-type '(unsigned-byte 8))))
+      (read-sequence octets in)
+      octets)))
 
 (defun file-json (pathname)
   (json:decode (file-text pathname)))
@@ -194,3 +202,20 @@ start a fresh image of itself the test is skipped, and says why."
   (let* ((start (get-internal-real-time))
          (value (funcall thunk)))
     (values value (/ (- (get-internal-real-time) start) internal-time-units-per-second))))
+
+(defun within (seconds thunk)
+  "The value of THUNK, run on a thread of its own; the condition when it signalled an error;
+:HUNG when it did not come back within SECONDS."
+  (let* ((done (bt:make-semaphore))
+         (value :hung)
+         (thread (bt:make-thread
+                  (lambda ()
+                    (let ((got (handler-case (funcall thunk)
+                                 (error (condition) condition))))
+                      (setf value got)
+                      (bt:signal-semaphore done)))
+                  :name "ui-flutter/tests within")))
+    (if (bt:wait-on-semaphore done :timeout seconds)
+        (bt:join-thread thread)
+        (bt:destroy-thread thread))
+    value))

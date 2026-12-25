@@ -258,6 +258,174 @@
           (ok (search "no such step" (princ-to-string seen))))
         (ok (ufl:harness-process-alive-p process) "the process goes on")))))
 
+;;; ---- Output that is no line, or no text ----
+
+(defun settle-outcome (harness)
+  "What a settle of HARNESS comes to within 30 s: :SETTLED, the condition, or :HUNG."
+  (within 30 (lambda () (conf:conformance-settle harness) :settled)))
+
+(defun reader-threads ()
+  (remove "ui-flutter harness reader" (bt:all-threads)
+          :key #'bt:thread-name :test-not #'equal))
+
+(deftest a-line-that-is-no-utf-8
+  (with-stand-in (command "harness" "bad-bytes")
+    (let* ((process (ufl:start-harness-process :command command))
+           (harness (ufl:make-dart-harness process))
+           (got (settle-outcome harness)))
+      (ok (eq 'ufl:harness-malformed-line (type-of got))
+          "the request that waits signals the line")
+      (when (typep got 'ufl:harness-malformed-line)
+        (ok (search "A" (ufl:harness-error-line got))
+            "the line is there, with a mark for each byte that is none")
+        (ok (eq process (ufl:harness-error-process got))))
+      (ok (ufl:harness-process-alive-p process) "it killed nothing")
+      (ok (eq 'ufl:harness-process-died (type-of (settle-outcome harness)))
+          "nothing more is read of the process: the next request sees its end")
+      (ok (integerp (within 30 (lambda () (ufl:stop-harness-process process))))
+          "stopping it returns")
+      (ok (not (ufl:harness-process-alive-p process))))
+    (ok (eq :dropped
+            (within 40 (lambda ()
+                         (handler-case
+                             (handler-bind ((ufl:harness-malformed-line #'continue))
+                               (ufl:with-harness-process (process :command command)
+                                 (conf:conformance-settle (ufl:make-dart-harness process))))
+                           (ufl:harness-process-died () :dropped)))))
+        "continue drops the line; with-harness-process is left all the same")
+    (ok (null (reader-threads)) "no reader is left")))
+
+(deftest a-note-that-is-no-utf-8
+  (with-stand-in (command "harness" "bad-note")
+    (let ((got (within 40 (lambda () (ufl:start-harness-process :command command)))))
+      (ok (eq 'ufl:harness-malformed-line (type-of got))
+          "start says what came in the place of ready")
+      (when (typep got 'ufl:harness-malformed-line)
+        (ok (not (ufl:harness-process-alive-p (ufl:harness-error-process got)))
+            "and leaves no process")))
+    (ok (null (reader-threads)))))
+
+(deftest a-process-that-dies-in-the-middle-of-a-line
+  ;; the beginning of an answer, a whole answer, bytes that are no UTF-8: each the last of
+  ;; the output, with no line end
+  (dolist (mode '("cut" "no-line-end" "bad-end"))
+    (testing mode
+      (with-stand-in (command "harness" mode)
+        (let* ((process (ufl:start-harness-process :command command))
+               (got (settle-outcome (ufl:make-dart-harness process))))
+          (ok (eq 'ufl:harness-process-died (type-of got)) "it is the death that is reported")
+          (when (typep got 'ufl:harness-process-died)
+            (ok (eql 4 (ufl:harness-error-exit-code got)) "with its exit code"))
+          (ok (integerp (within 30 (lambda () (ufl:stop-harness-process process))))))))))
+
+(deftest a-request-that-cannot-be-written
+  (with-stand-in (command "harness" "ok")
+    (ufl:with-harness-process (process :command command)
+      (let ((harness (ufl:make-dart-harness process :timeout 5)))
+        (multiple-value-bind (got seconds)
+            (seconds (lambda ()
+                       (within 30 (lambda ()
+                                    (conf:conformance-do harness "fire"
+                                                         (list (cons "do" #'car)))))))
+          (ok (eq 'ufl:harness-request-unwritable (type-of got)))
+          (ok (< seconds 4) "no wait for an answer that cannot come")
+          (when (typep got 'ufl:harness-request-unwritable)
+            (ok (typep (ufl:harness-error-cause got) 'json:json-error))))
+        (ok (eq :settled (settle-outcome harness)) "nothing was written: the process serves on")))))
+
+;;; ---- A released view ----
+
+(defun check-released (channel harness process)
+  "The rules of a closed channel, for CHANNEL of a view that was released."
+  (ok (not (wire:channel-open-p channel)) "it is not open")
+  (multiple-value-bind (texts end) (drain channel)
+    (ok (and (= 1 (length texts))
+             (equal "hello" (member-of (json:decode (first texts)) "type")))
+        "what was sent before is still read")
+    (ok (eq :eof end) "then :eof"))
+  (ok (signals (wire:channel-send channel "{}") 'wire:wire-channel-closed))
+  (ok (null (within 20 (lambda () (wire:channel-close channel)))) "closing it again is quiet")
+  (ok (null (within 20 (lambda () (conf:conformance-break harness) nil))) "so is a break")
+  (ok (ufl:harness-process-alive-p process)))
+
+(defun check-releases (process)
+  "A close and a make, each with a channel open whose hello was not read."
+  (testing "close"
+    (let* ((harness (ufl:make-dart-harness process))
+           (channel (conf:conformance-connect harness)))
+      (conf:conformance-close harness)
+      (check-released channel harness process)))
+  (testing "a make that replaces the view"
+    (let* ((harness (ufl:make-dart-harness process))
+           (channel (conf:conformance-connect harness))
+           (next (ufl:make-dart-harness process)))
+      (check-released channel harness process)
+      (ok (wire:channel-open-p (conf:conformance-connect next)) "the next view has its own"))))
+
+(deftest a-released-view-closes-its-channels
+  ;; the stand-in says nothing of the channels: the answer to close or make is enough
+  (with-stand-in (command "harness" "ok")
+    (ufl:with-harness-process (process :command command)
+      (check-releases process))))
+
+;;; ---- A process that does not go ----
+
+(defclass survivor-backend (process:process-backend)
+  ((inner :initarg :inner :reader inner-backend)
+   (exited-p :initarg :exited-p :reader exited-p)
+   (handle :initform nil :accessor survivor-handle))
+  (:documentation "Starts processes with INNER that a kill does not reach."))
+
+(defclass survivor (process:process-handle)
+  ((real :initarg :real :reader real-handle)
+   (exited-p :initarg :exited-p :accessor exited-p
+             :documentation "True: it says it has ended, but a child holds its output."))
+  (:documentation "A process that no kill and no end of input reaches."))
+
+(defmethod process:backend-supports-p ((backend survivor-backend) capability)
+  (process:backend-supports-p (inner-backend backend) capability))
+
+(defmethod process:backend-launch ((backend survivor-backend) command &rest keys
+                                   &key &allow-other-keys)
+  (setf (survivor-handle backend)
+        (make-instance 'survivor
+                       :real (apply #'process:backend-launch (inner-backend backend) command keys)
+                       :exited-p (exited-p backend))))
+
+(defmethod process:process-stdin ((handle survivor)) (make-broadcast-stream))
+(defmethod process:process-stdout ((handle survivor))
+  (process:process-stdout (real-handle handle)))
+(defmethod process:process-alive-p ((handle survivor)) (not (exited-p handle)))
+(defmethod process:process-exit-code ((handle survivor)) (and (exited-p handle) 0))
+(defmethod process:process-kill ((handle survivor) &key &allow-other-keys) t)
+(defmethod process:process-wait ((handle survivor) &key timeout &allow-other-keys)
+  (if (exited-p handle)
+      0
+      (error 'process:process-timeout-error :process handle :timeout timeout)))
+
+(deftest a-process-that-survives-a-kill
+  (dolist (exited-p '(nil t))
+    (testing (if exited-p "its child holds the output" "it runs on")
+      (with-stand-in (command "harness" "ok")
+        (let* ((backend (make-instance 'survivor-backend
+                                       :inner process:*process-backend* :exited-p exited-p))
+               (process (let ((process:*process-backend* backend))
+                          (ufl:start-harness-process :command command)))
+               (handle (survivor-handle backend)))
+          (unwind-protect
+               (let ((got (within 60 (lambda ()
+                                       (ufl:stop-harness-process process :timeout 0.2)))))
+                 (ok (eq 'ufl:harness-not-stopped (type-of got))
+                     "stop comes back and says so, with a condition of ours")
+                 (when (typep got 'ufl:harness-not-stopped)
+                   (ok (typep got 'ufl:harness-error))
+                   (ok (eq process (ufl:harness-error-process got)))
+                   (ok (realp (ufl:harness-error-seconds got)))))
+            (process:kill (real-handle handle) :force t :tree t)
+            (setf (exited-p handle) t))
+          (ok (eql 0 (within 30 (lambda () (ufl:stop-harness-process process))))
+              "once it is gone a second stop ends it"))))))
+
 ;;; ---- With the toolchain: the Dart end ----
 
 (deftest dart-is-found
@@ -275,6 +443,11 @@
            (progn (ok (ufl:harness-process-alive-p process))
                   (ok (eql 0 (ufl:stop-harness-process process)) "exit code 0 at the end of input"))
         (ufl:stop-harness-process process)))))
+
+(deftest the-dart-end-closes-the-channels-of-a-released-view
+  (with-toolchain (dart)
+    (ufl:with-harness-process (process :dart dart)
+      (check-releases process))))
 
 (deftest the-view-scripts-against-the-dart-end
   (with-toolchain (dart)

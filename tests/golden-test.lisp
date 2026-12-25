@@ -196,9 +196,12 @@ prop of that event; by class name, then by event name."
       (let ((pathname (ufl:golden-session-pathname name)))
         (ok (probe-file pathname) "the file is in the repository")
         (when (probe-file pathname)
-          (ok (string= (file-text pathname)
-                       (ufl:golden-session-text (ufl:record-golden-session name)))
-              "its text is the generator's"))))))
+          (let ((octets (raw-octets pathname)))
+            (ok (not (find 13 octets)) "it has LF line ends, no carriage return")
+            (ok (equalp octets
+                        (encoding:encode-utf-8
+                         (ufl:golden-session-text (ufl:record-golden-session name))))
+                "it is the generator's text, byte for byte")))))))
 
 (deftest the-directory-holds-the-sessions-and-nothing-else
   (ok (equal (sort (mapcar #'pathname-name
@@ -273,6 +276,21 @@ prop of that event; by class name, then by event name."
                       :key (lambda (step) (member-of step "event")) :test #'equal)))
     (ok (same-json-p (member-of submit "payload") (vector "b"))
         "a text input: the text the view typed last")))
+
+(deftest a-switch-that-is-off-is-no-field
+  ;; As a browser does with a checkbox, which is what the HTML backends make of a switch.
+  (flet ((fields (&rest nodes)
+           (ufl:form-fields
+            (loop for node in nodes
+                  collect (list (type-of node) (ui:node-key node) (ui:node-props node) '())))))
+    (ok (equal '(:name "Ada") (fields (ui:text-input "name" :value "Ada")
+                                      (ui:switch "dark" :label "Dark")))
+        "off: it is left out")
+    (ok (equal '(:dark "on" :name "") (fields (ui:switch "dark" :label "Dark" :checked t)
+                                              (ui:text-input "name")))
+        "on: its value")
+    (ok (equal '(:news "on") (fields (ui:checkbox "news" :checked t) (ui:checkbox "other")))
+        "a checkbox the same")))
 
 (deftest what-happens-on-the-run-is-no-gesture
   ;; :clock: two :advance steps and two app events (key path NIL), one click.

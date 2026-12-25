@@ -193,6 +193,35 @@ void main() {
     expect(peer.wire(2, welcome), isEmpty);
   });
 
+  test('close and make end the channels of the view', () {
+    Map<String, Object?> closed(int channel) => {
+      'ctl': {'event': 'closed', 'channel': channel},
+    };
+    final peer = Peer()
+      ..ask('make', {'setup': <String, Object?>{}})
+      ..ask('connect');
+    expect(peer.ask('close'), [closed(1), peer.ok()]);
+    // The channel is gone: a line that crossed the end is dropped, a break
+    // is refused, and it is not closed a second time.
+    expect(peer.wire(1, welcome), isEmpty);
+    expect(refusal(peer.ask('break', {'channel': 1})), contains('1'));
+    peer.ask('make', {'setup': <String, Object?>{}});
+    peer.ask('connect');
+    peer.ask('connect');
+    // A make that replaces the view ends every channel it still had.
+    expect(peer.ask('make', {'setup': <String, Object?>{}}), [
+      closed(2),
+      closed(3),
+      peer.ok(),
+    ]);
+    // A channel that was broken before is not closed again.
+    peer
+      ..ask('connect')
+      ..ask('break', {'channel': 4});
+    expect(peer.ask('close'), [peer.ok()]);
+    expect(peer.server.failed, isFalse);
+  });
+
   test('a request that fails is answered, and the server serves on', () {
     final peer = Peer();
     expect(refusal(peer.ask('connect')), contains('no view'));

@@ -18,6 +18,15 @@
 ;;; garbage     answers the first request; before the second answer it writes a line
 ;;;             that is no protocol
 ;;; refuse      answers the first request; every later one with "ok": false
+;;; bad-bytes   answers the first request; before the second answer it writes a line of
+;;;             bytes that are no UTF-8 (FF FE 41)
+;;; bad-note    writes that line before "ready", then as ok
+;;; bad-end     answers the first request; at the second it writes those bytes with no
+;;;             line end and exits with code 4
+;;; cut         answers the first request; at the second it writes the beginning of an
+;;;             answer and exits with code 4
+;;; no-line-end answers the first request; at the second it writes a whole answer with no
+;;;             line end and exits with code 4
 ;;; Every mode exits with code 0 at the end of its input.
 
 (let* ((mode (second sb-ext:*posix-argv*))
@@ -25,12 +34,17 @@
                                                                        :external-format :utf-8 :buffering :line))
        (out (sb-sys:make-fd-stream (sb-sys:fd-stream-fd sb-sys:*stdout*) :output t
                                                                          :external-format :utf-8 :buffering :line))
+       (octets-out (sb-sys:make-fd-stream (sb-sys:fd-stream-fd sb-sys:*stdout*)
+                                          :output t :element-type '(unsigned-byte 8)))
        (requests 0)
        (channel 0))
   (labels ((say (control &rest arguments)
              (apply #'format out control arguments)
              (terpri out)
              (finish-output out))
+           (say-octets (&rest octets)
+             (dolist (octet octets) (write-byte octet octets-out))
+             (finish-output octets-out))
            (mode-p (&rest names) (member mode names :test #'string=))
            (has (line text) (search text line))
            (request-p (line) (search "\"ctl\"" line :end2 (min 12 (length line))))
@@ -56,6 +70,7 @@
     (when (mode-p "noise")
       (say "Resolving dependencies...")
       (say "{\"not\":\"a protocol line\"}"))
+    (when (mode-p "bad-note") (say-octets #xFF #xFE #x41 10))
     (unless (mode-p "never-ready")
       (say "{\"ctl\":{\"event\":\"ready\",\"protocol\":~D}}" (if (mode-p "old") 0 1)))
     (loop for line = (read-line in nil)
@@ -75,5 +90,15 @@
                           ((and (mode-p "refuse") (> requests 1))
                            (say "{\"ctl\":{\"id\":~D,\"ok\":false,\"error\":\"no such step\"}}"
                                 requests))
+                          ((and (mode-p "bad-bytes") (= requests 2))
+                           (say-octets #xFF #xFE #x41 10)
+                           (ok))
+                          ((and (mode-p "bad-end") (= requests 2))
+                           (say-octets #xFF #xFE #x41)
+                           (leave 4))
+                          ((and (mode-p "cut" "no-line-end") (= requests 2))
+                           (format out "{\"ctl\":{\"id\":2,\"ok~:[~;\":true}}~]"
+                                   (mode-p "no-line-end"))
+                           (leave 4))
                           (t (answer line))))))
     (leave 0)))

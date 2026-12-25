@@ -4,12 +4,16 @@
 ;;; against the golden sessions in the repository and against ui-protocol.
 ;;;
 ;;; The catalog, as far as this check reads it:
-;;;   "common":   [PROP, ...]            props every widget reads
-;;;   "classes":  {CLASS: ENTRY, ...}    CLASS is a wire class name, "ui-protocol:button"
-;;;   "degraded": {CLASS: RULE, ...}     RULE is "stack", "placeholder" or "nothing"
+;;;   "common":      [PROP, ...]            props every widget reads
+;;;   "classes":     {CLASS: ENTRY, ...}    CLASS is a wire class name, "ui-protocol:button"
+;;;   "degraded":    {CLASS: RULE, ...}     RULE is "stack", "placeholder" or "nothing"
+;;;   "unsupported": {CLASS: {"on-EVENT": REASON, ...}, ...}
+;;;                                         the handlers nothing in the view fires, of mapped
+;;;                                         and degraded classes, each with its reason
 ;;; and an ENTRY:
 ;;;   "props":   [PROP, ...]             the props its widget reads
-;;;   "ignored": [PROP, ...]             props it does not read, on purpose (optional)
+;;;   "ignored": [PROP, ...]             props it does not read, on purpose; never a handler
+;;;                                      (optional)
 ;;;   "events":  {EVENT: {"gesture": G, "reports": PROP}, ...}   (optional; reports too)
 ;;;   "role":    ROLE                    the role of ui-protocol, as a wire name
 
@@ -28,6 +32,13 @@
   "((event . row) ...) of ENTRY."
   (json:json-members (member-of entry "events" '())))
 
+(defun catalog-unsupported (catalog)
+  "((class handler-prop reason) ...), sorted by class and prop."
+  (sort (loop for (class . handlers) in (json:json-members (member-of catalog "unsupported" '()))
+              append (loop for (prop . reason) in (json:json-members handlers)
+                           collect (list class prop reason)))
+        #'string< :key (lambda (row) (format nil "~A ~A" (first row) (second row)))))
+
 (defun committed-sessions ()
   "The golden sessions in the repository, or NIL when one is not there."
   (and (every (lambda (name) (probe-file (ufl:golden-session-pathname name))) *golden-names*)
@@ -44,13 +55,11 @@
   (and (> (length prop) 3) (string= "on-" prop :end2 3)))
 
 (defun read-p (prop entry catalog)
-  "True when CATALOG says what the widget of ENTRY does with PROP."
+  "True when CATALOG says what the widget of ENTRY does with PROP, which is no handler."
   (flet ((in (list) (find prop (items list) :test #'equal)))
     (or (in (member-of catalog "common"))
         (in (member-of entry "props"))
-        (in (member-of entry "ignored"))
-        (and (handler-prop-p prop)
-             (assoc (subseq prop 3) (entry-events entry) :test #'string=)))))
+        (in (member-of entry "ignored")))))
 
 (defun reported-prop (class event)
   "The wire name of the prop ui-protocol says EVENT of a node of CLASS (a wire class name)
@@ -99,11 +108,60 @@ reports, or NIL."
     (dolist (recorded (recorded))
       (let ((entry (cdr (assoc (recorded-class recorded) entries :test #'string=))))
         (when entry
-          (let ((unread (remove-if (lambda (prop) (read-p prop entry catalog))
+          ;; the handlers are the next test's
+          (let ((unread (remove-if (lambda (prop)
+                                     (or (handler-prop-p prop) (read-p prop entry catalog)))
                                    (recorded-props recorded))))
             (ok (null unread)
-                (format nil "~A: ~:[every prop is read, ignored or the handler of an event~;the catalog says nothing of ~:*~{~A~^, ~}~]"
+                (format nil "~A: ~:[every prop is read or ignored~;the catalog says nothing of ~:*~{~A~^, ~}~]"
                         (recorded-class recorded) (sort unread #'string<)))))))))
+
+(defparameter *unsupported*
+  '(("ui-protocol:tray" "on-click") ("ui-protocol:tree-item" "on-drop")
+    ("ui-protocol:window" "on-drop"))
+  "The recorded handlers the view does nothing for. One more is a decision, not a repair.")
+
+(deftest every-recorded-handler-is-fired-or-unsupported-with-a-reason
+  (let* ((catalog (catalog))
+         (entries (catalog-entries catalog))
+         (unsupported (catalog-unsupported catalog))
+         (recorded (recorded)))
+    (flet ((fired-p (class prop)
+             (assoc (subseq prop 3)
+                    (entry-events (cdr (assoc class entries :test #'string=))) :test #'string=))
+           (unsupported-p (class prop)
+             (find (list class prop) unsupported
+                   :key (lambda (row) (subseq row 0 2)) :test #'equal)))
+      (dolist (seen recorded)
+        (dolist (prop (remove-if-not #'handler-prop-p (recorded-props seen)))
+          (let ((class (recorded-class seen)))
+            (ok (or (fired-p class prop) (unsupported-p class prop))
+                (format nil "~A ~A: a gesture fires it, or it is unsupported" class prop)))))
+      (ok (= 3 (length unsupported)) (format nil "~D handler~:P unsupported" (length unsupported)))
+      (ok (equal *unsupported* (mapcar (lambda (row) (subseq row 0 2)) unsupported))
+          (format nil "they are ~{~{~A ~A~*~}~^, ~}" unsupported))
+      (loop for (class prop reason) in unsupported
+            for seen = (find class recorded :key #'recorded-class :test #'string=)
+            do (ok (and (stringp reason) (> (length reason) 20))
+                   (format nil "~A ~A: ~A" class prop reason))
+               (ok (and seen (find prop (recorded-props seen) :test #'string=))
+                   (format nil "~A: a recorded node has ~A" class prop))
+               (ok (not (fired-p class prop)) (format nil "~A does not also fire it" class))))))
+
+(deftest a-handler-is-not-listed-among-the-props
+  (let ((catalog (catalog)))
+    (loop for (class . entry) in (catalog-entries catalog)
+          for listed = (remove-if-not #'handler-prop-p
+                                      (append (items (member-of entry "props"))
+                                              (items (member-of entry "ignored"))))
+          do (ok (null listed) (format nil "~A~@[ lists ~{~A~^, ~}~]" class listed)))
+    (ok (notany #'handler-prop-p (items (member-of catalog "common"))))))
+
+(deftest a-prop-of-state-is-not-ignored
+  (loop for (class . entry) in (catalog-entries (catalog))
+        for lost = (intersection '("error" "read-only" "required" "busy" "enabled")
+                                 (items (member-of entry "ignored")) :test #'equal)
+        do (ok (null lost) (format nil "~A~@[ ignores ~{~A~^, ~}~]" class lost))))
 
 (deftest a-degraded-class-names-its-rule
   (let ((degraded (catalog-degraded (catalog)))

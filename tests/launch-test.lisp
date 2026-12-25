@@ -122,6 +122,123 @@
              (ok (equal (lines-of "stdin:" (record-lines record)) (list *token*))))
         (stopped shell)))))
 
+(deftest a-token-may-be-a-function
+  (with-shell-stand-in (command record)
+    (let* ((calls 0)
+           (shell (ufl:launch-shell *url* :executable command
+                                          :token (lambda () (incf calls) *token*))))
+      (unwind-protect
+           (progn
+             (ok (eql 0 (ufl:shell-wait shell :timeout 60)))
+             (ok (= 1 calls) "it is called once")
+             (ok (equal (lines-of "stdin:" (record-lines record)) (list *token*))
+                 "what it returns is the line on standard input")
+             (ok (member "--token-stdin" (ufl:shell-command shell) :test #'equal))
+             (ok (notany (lambda (argument) (search *token* argument))
+                         (append (ufl:shell-command shell) (lines-of "arg:" (record-lines record)))))
+             (ok (not (search *token* (prin1-to-string shell)))))
+        (stopped shell)))))
+
+(defun backtrace-text ()
+  "The frames of the caller with their arguments, printed; \"\" where this Lisp has no way."
+  #+sbcl (let ((*print-length* nil) (*print-level* nil) (*print-readably* nil))
+           (prin1-to-string (sb-debug:list-backtrace)))
+  #-sbcl "")
+
+(deftest a-failure-does-not-show-the-token
+  (with-shell-stand-in (command record)
+    (let ((calls 0))
+      (flet ((shown (type url &rest options)
+               ;; the report, the printed condition and the backtrace at the signal
+               (let ((text nil))
+                 (handler-case
+                     (handler-bind ((error (lambda (condition)
+                                             (setf text (format nil "~A ~S ~A" condition condition
+                                                                (backtrace-text)))
+                                             (ok (eq type (type-of condition))))))
+                       (setf *sink* (apply #'ufl:launch-shell url
+                                           :token (lambda () (incf calls) *token*) options)))
+                   (error () nil))
+                 text)))
+        (dolist (text (list (shown 'ufl:shell-not-found *url* :executable "/no/such/shell.exe")
+                            (shown 'ufl:shell-url-error "http://h/ws" :executable command)
+                            (shown 'ufl:shell-target-not-built *url* :executable command
+                                                                     :target :web)))
+          (ok (stringp text))
+          #+sbcl (ok (search "LAUNCH-SHELL" text) "the frame of launch-shell is in the backtrace")
+          (ok (not (search *token* text)) "the token is not"))
+        (ok (eql 0 calls) "a start that fails never asks for the token")
+        (ok (null (record-lines record)) "nothing was started")))))
+
+(deftest a-function-that-gives-no-token
+  ;; found out only when the shell is there to take it: it is stopped again
+  (with-shell-stand-in (command record)
+    (dolist (token (list (format nil "~A~%second" *token*) nil 5
+                         (format nil "~A~C" *token* (code-char #xD800))))
+      (let* ((text nil)
+             (calls 0)
+             (got (handler-case
+                      (handler-bind ((ufl:ui-flutter-error
+                                       (lambda (condition)
+                                         (setf text (format nil "~A ~S ~A" condition condition
+                                                            (backtrace-text))))))
+                        (ufl:launch-shell "ws://127.0.0.1:7000/stay"
+                                          :executable command
+                                          :token (lambda () (incf calls) token)))
+                    (error (condition) condition))))
+        (ok (= 1 calls) "the function was asked")
+        (ok (typep got 'ufl:ui-flutter-error))
+        (if (typep got 'ufl:shell)
+            (stopped got)
+            (ok (not (search *token* text)) "neither the report nor a frame shows it"))))))
+
+(deftest a-file-that-is-no-program
+  (let ((file (uiop:native-namestring (repo-file "README.md"))))
+    (let ((got (within 30 (lambda () (ufl:launch-shell *url* :executable file :token *token*)))))
+      (ok (eq 'ufl:shell-not-found (type-of got)))
+      (when (typep got 'ufl:shell-not-found)
+        (ok (equal file (ufl:tool-not-found-name got)))
+        (ok (typep (ufl:shell-not-found-cause got) 'process:process-error)
+            "it carries what the system said")
+        (ok (not (search *token* (princ-to-string got))))))
+    (with-shell-stand-in (command record)
+      (let ((shell (handler-case
+                       (handler-bind ((ufl:shell-not-found
+                                        (lambda (condition) (use-value command condition))))
+                         (ufl:launch-shell *url* :executable file :token *token*))
+                     (error (condition) condition))))
+        (ok (typep shell 'ufl:shell) "use-value gives another executable")
+        (when (typep shell 'ufl:shell)
+          (unwind-protect
+               (progn
+                 (ok (eql 0 (ufl:shell-wait shell :timeout 60)))
+                 (ok (equal (ufl:shell-command shell)
+                            (append command
+                                    (list (format nil "--url=~A" *url*) "--connect"
+                                          "--token-stdin"))))
+                 (ok (equal (lines-of "stdin:" (record-lines record)) (list *token*))))
+            (stopped shell)))))))
+
+(deftest a-shell-that-does-not-read-its-token
+  (with-shell-stand-in (command record)
+    (multiple-value-bind (got seconds)
+        (seconds (lambda ()
+                   (within 30 (lambda ()
+                                (ufl:launch-shell "ws://127.0.0.1:7000/deaf"
+                                                  :executable command
+                                                  ;; more than a pipe holds
+                                                  :token (make-string 1000000 :initial-element #\t)
+                                                  :allow-other-keys t :token-timeout 1)))))
+      (ok (eq 'ufl:shell-token-timeout (type-of got)))
+      (ok (< seconds 20))
+      (when (typep got 'ufl:shell-token-timeout)
+        (ok (typep got 'ufl:ui-flutter-error))
+        (ok (eql 1 (ufl:shell-token-timeout-seconds got)))
+        (ok (not (search "tttttttt" (princ-to-string got))))))
+    (ok (notany (lambda (thread) (search "ui-flutter token" (or (bt:thread-name thread) "")))
+                (bt:all-threads))
+        "no writer is left")))
+
 (deftest the-shell-of-the-variable
   (with-shell-stand-in (command record)
     (let ((ufl:*shell-executable* command))
@@ -159,6 +276,24 @@
              (ok (eql 0 (ufl:shell-wait shell :timeout 60))))
         (stopped shell)))
     (ok (subtypep 'ufl:shell-url-error 'ufl:ui-flutter-error))))
+
+(deftest a-url-with-no-host-or-a-control-character
+  (with-shell-stand-in (command record)
+    (dolist (url (list "ws://" "wss://" "ws:///ws" "ws://:7000/ws"
+                       (format nil "~A~C" *url* #\Newline)
+                       (format nil "ws://h~C/ws" #\Tab)
+                       (format nil "ws://h/~C" (code-char 0))
+                       (format nil "ws://h/~C" (code-char 127))
+                       (format nil "ws://h/~C" (code-char 133))))
+      (let ((got (handler-case (ufl:launch-shell url :executable command)
+                   (error (condition) condition))))
+        (ok (typep got 'ufl:shell-url-error) (format nil "~S" url))
+        (when (typep got 'ufl:shell) (stopped got))))
+    (ok (null (record-lines record)) "nothing was started")
+    (let ((shell (ufl:launch-shell "ws://[::1]:7000/ws" :executable command)))
+      (unwind-protect (ok (eql 0 (ufl:shell-wait shell :timeout 60))
+                          "an address in brackets is a host")
+        (stopped shell)))))
 
 (deftest a-wss-url-is-taken
   (with-shell-stand-in (command record)

@@ -33,12 +33,15 @@
                (:version "ui-wire" "0.2.0")
                "ui-wire/conformance"
                (:version "ui-protocol" "0.9.2")
+               "ui-protocol/headless"
                "ui-protocol/gallery"
+               (:version "encoding-protocol" "0.21.0")
                (:version "json-protocol" "0.17.0")
                (:version "yaml-protocol" "0.11.0")
                (:version "crypto-protocol" "0.11.0")
                (:version "process-protocol" "0.17.0")
                (:version "process-backend-uiop" "0.8.0")
+               "bordeaux-threads"
                (:version "rove" "0.15.1")
                (:version "rove-fixtures" "0.1.2"))
   :pathname "tests"
