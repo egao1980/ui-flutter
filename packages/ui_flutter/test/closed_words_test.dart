@@ -50,8 +50,7 @@ void main() {
   test('a refused code', () {
     expect(wordsAfter(refused('pairing', 'pairing: x'), pairing: 'c'), (
       title: 'Not paired',
-      text:
-          'The pairing code is not accepted. It may be mistyped, used or too old: ask for a new one.',
+      text: 'The pairing code is not accepted. It may be mistyped, used or too old: ask for a new one.',
     ));
     expect(wordsAfter(refused('token', 'token: x'), pairing: 'c'), (
       title: 'Not paired',

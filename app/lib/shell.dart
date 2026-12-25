@@ -23,6 +23,7 @@ class ShellApp extends StatelessWidget {
     required this.config,
     this.connector = _webSocket,
     this.retry = const [1, 2, 5, 10],
+    this.pairings,
   });
 
   final LaunchConfig config;
@@ -31,6 +32,9 @@ class ShellApp extends StatelessWidget {
   /// Seconds to wait before each try to return after the link dropped; the
   /// last one repeats.
   final List<int> retry;
+
+  /// Pairing codes that come while the shell runs.
+  final Stream<String>? pairings;
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +48,12 @@ class ShellApp extends StatelessWidget {
         brightness: Brightness.dark,
         fontFamily: family,
       ),
-      home: ShellHome(config: config, connector: connector, retry: retry),
+      home: ShellHome(
+        config: config,
+        connector: connector,
+        retry: retry,
+        pairings: pairings,
+      ),
     );
   }
 }
@@ -55,10 +64,12 @@ class ShellHome extends StatefulWidget {
     required this.config,
     required this.connector,
     required this.retry,
+    this.pairings,
   });
   final LaunchConfig config;
   final Connector connector;
   final List<int> retry;
+  final Stream<String>? pairings;
 
   @override
   State<ShellHome> createState() => _ShellHomeState();
@@ -72,6 +83,13 @@ class _ShellHomeState extends State<ShellHome> {
     text: widget.config.principal ?? '',
   );
   final TextEditingController _tokenField = TextEditingController();
+  late final TextEditingController _pairingField = TextEditingController(
+    text: widget.config.pairing ?? '',
+  );
+  StreamSubscription<String>? _pairings;
+
+  /// The run took the view and gave no credential for the code.
+  bool _notPaired = false;
 
   /// The token, in memory only, for the returns of this session.
   String? _token;
@@ -87,6 +105,7 @@ class _ShellHomeState extends State<ShellHome> {
   void initState() {
     super.initState();
     _token = widget.config.token;
+    _pairings = widget.pairings?.listen(_pairingCame);
     if (widget.config.connect) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _connect());
     }
@@ -100,6 +119,8 @@ class _ShellHomeState extends State<ShellHome> {
     _url.dispose();
     _principal.dispose();
     _tokenField.dispose();
+    _pairings?.cancel();
+    _pairingField.dispose();
     super.dispose();
   }
 
@@ -112,7 +133,20 @@ class _ShellHomeState extends State<ShellHome> {
     _store = null;
   }
 
+  /// A code from the page's address: for a shell that shows no view.
+  void _pairingCame(String code) {
+    final store = _store;
+    if (_connecting ||
+        (store != null && store.view.link != WireLink.detached)) {
+      return;
+    }
+    _disconnect();
+    _pairingField.text = code;
+    _connect();
+  }
+
   Future<void> _connect() async {
+    if (_connecting) return;
     final Uri uri;
     try {
       uri = Uri.parse(_url.text.trim());
@@ -129,7 +163,9 @@ class _ShellHomeState extends State<ShellHome> {
       );
       return;
     }
+    final code = _pairingField.text.trim();
     if (_tokenField.text.isNotEmpty) _token = _tokenField.text;
+    if (code.isNotEmpty) _token = null;
     _tokenField.clear();
     setState(() {
       _connecting = true;
@@ -155,13 +191,16 @@ class _ShellHomeState extends State<ShellHome> {
     final view = WireView(
       principal: name.isEmpty ? null : name,
       token: _token,
+      pairing: code.isEmpty ? null : code,
       reportedProp: catalog.reportedProp,
     );
     final store = UiStore(view, catalog: catalog);
     store.link.addListener(_linkChanged);
     channel.onActivity = store.pump;
     view.connect(channel);
+    _pairingField.clear();
     setState(() {
+      _notPaired = false;
       _uri = uri;
       _store = store;
       _connecting = false;
@@ -175,19 +214,26 @@ class _ShellHomeState extends State<ShellHome> {
     if (store == null || _closed) return;
     final view = store.view;
     if (view.link == WireLink.detached && view.refusal != null) {
-      final refusal = view.refusal!;
-      final text = refusal['text'];
+      final (:title, :text) = closedWords(view);
       // A refused token is not kept.
       _token = null;
       _drop();
-      setState(
-        () => _error =
-            'Refused: ${refusal['reason']}${text == null ? '' : '. $text'}',
-      );
+      setState(() => _error = text.isEmpty ? title : '$title. $text');
     } else if (view.link == WireLink.away) {
-      _scheduleReturn();
+      if (view.askedToPair && view.version == null) {
+        // Said, and not answered: nobody knows whether the run took it.
+        _drop();
+        setState(
+          () => _error = 'The link broke before the run answered. The pairing code may be spent: ask for a new one.',
+        );
+      } else {
+        _scheduleReturn();
+      }
     } else if (view.link == WireLink.connected) {
       _tries = 0;
+      if (view.askedToPair && view.token == null && !_notPaired) {
+        setState(() => _notPaired = true);
+      }
     }
   }
 
@@ -239,6 +285,13 @@ class _ShellHomeState extends State<ShellHome> {
       builder: (context, _) => Stack(
         children: [
           UiView(store: store),
+          if (_notPaired && store.view.link != WireLink.detached)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _notPairedBar(context),
+            ),
           if (store.view.link == WireLink.detached)
             Positioned(
               left: 0,
@@ -255,6 +308,27 @@ class _ShellHomeState extends State<ShellHome> {
       ),
     );
   }
+
+  Widget _notPairedBar(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.secondaryContainer,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+      child: Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'Connected, but not paired: the run gave no credential.',
+            ),
+          ),
+          IconButton(
+            tooltip: 'Dismiss',
+            icon: const Icon(Icons.close),
+            onPressed: () => setState(() => _notPaired = false),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _connectScreen(BuildContext context) => Scaffold(
     body: Center(
@@ -289,6 +363,19 @@ class _ShellHomeState extends State<ShellHome> {
                   labelText: 'Name (optional)',
                   border: OutlineInputBorder(),
                 ),
+                onSubmitted: (_) => _connect(),
+              ),
+              TextField(
+                key: const ValueKey('pairing'),
+                controller: _pairingField,
+                decoration: const InputDecoration(
+                  labelText: 'Pairing code (if the run shows one)',
+                  border: OutlineInputBorder(),
+                  helperText: 'What it gives this device is kept in memory until you disconnect, not stored.',
+                  helperMaxLines: 2,
+                ),
+                enableSuggestions: false,
+                autocorrect: false,
                 onSubmitted: (_) => _connect(),
               ),
               TextField(

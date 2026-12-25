@@ -13,3 +13,5 @@ LaunchConfig launchConfig(List<String> args) => parseArgs(
     }
   },
 );
+
+Stream<String>? launchPairings() => null;

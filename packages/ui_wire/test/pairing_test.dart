@@ -151,10 +151,7 @@ void main() {
     run.send(jsonEncode({'type': 'refused', 'reason': 'pairing'}));
     view.pump();
     view.retry([1]);
-    expect(
-      (jsonDecode(run.receive()!) as Map).containsKey('pairing'),
-      isFalse,
-    );
+    expect((jsonDecode(run.receive()!) as Map).containsKey('pairing'), isFalse);
   });
 
   test('the reason of a detach is kept', () {

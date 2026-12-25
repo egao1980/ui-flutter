@@ -1,5 +1,5 @@
 /// The view end of the wire: what a view does, with no call into the run
-/// (ui-wire 1.0, "The view end", rules 1 to 10).
+/// (ui-wire 1.0, "The view end", rules 1 to 10; pairing, 1.1).
 library;
 
 import 'dart:collection';
@@ -96,7 +96,8 @@ class WireView {
     this.viewClass = 'full',
     this.root,
     this.principal,
-    this.token,
+    this._token,
+    this._pairing,
     List<int> versions = const [1],
     this.capabilities,
     Map<String, String> reports = const {},
@@ -118,7 +119,23 @@ class WireView {
 
   /// A name, or `[kind, name]`.
   final Object? principal;
-  final String? token;
+
+  /// What the next `hello` says as `token`: the one given at the start, then
+  /// the credential a pairing gave. In memory only.
+  String? get token => _token;
+  String? _token;
+
+  /// A pairing code, as it was typed, until it is said or may be spent.
+  String? _pairing;
+  bool _askedToPair = false;
+
+  /// Whether the last `hello` said a pairing code.
+  bool get askedToPair => _askedToPair;
+  int? _credentialLife;
+
+  /// The seconds the credential of a pairing lives, counted from its
+  /// `welcome`, or null: no pairing, or no end.
+  int? get credentialLife => _credentialLife;
 
   /// Sent in `hello` as it is: names to wire data.
   final Map<String, Object?>? capabilities;
@@ -151,6 +168,7 @@ class WireView {
   int? _commit;
   List<int>? _version;
   WireMessage? _refusal;
+  String? _detachReason;
 
   final Map<int, WireNode> _nodes = {};
   final List<WireNode> _roots = [];
@@ -238,6 +256,9 @@ class WireView {
   /// The last `refused` message, or null.
   WireMessage? get refusal => _refusal;
 
+  /// The reason of the `link detached` that ended the view, or null.
+  String? get detachReason => _detachReason;
+
   /// The handles of the nodes changed since the last call, and whether the
   /// whole tree was replaced. For a renderer.
   ({Set<int> touched, bool replaced}) takeChanges() {
@@ -271,8 +292,10 @@ class WireView {
   // ---- the channel ----
 
   /// Says `hello` on [channel], with the view's id, commit and run id when
-  /// it has them. The link is `connecting`.
+  /// it has them, or with the pairing code. A code that was said on another
+  /// channel may be spent, and is not said again. The link is `connecting`.
   void connect(WireChannel channel) {
+    if (_askedToPair) _pairing = null;
     _channel = channel;
     _link = WireLink.connecting;
     _resyncAsked = false;
@@ -297,21 +320,28 @@ class WireView {
 
   void _sendHello() {
     final p = principal;
+    final code = _pairing;
+    // The code decides alone, and a view that pairs is a new one.
+    final pairs = code != null;
+    _askedToPair = pairs;
+    if (pairs) _token = null;
     _send('hello', {
       'versions': _versions,
-      'view': encodeValue(_viewId),
+      'view': pairs ? null : encodeValue(_viewId),
       'class': viewClass,
       'root': root == null ? null : encodeValue(root),
       'principal': p is String ? p : (p == null ? null : encodeValue(p)),
-      'commit': _commit,
-      'run': _runId,
-      'token': token,
+      'commit': pairs ? null : _commit,
+      'run': pairs ? null : _runId,
+      'token': _token,
       'capabilities': capabilities == null
           ? null
           : {
               for (final e in capabilities!.entries)
                 e.key: encodeValue(e.value),
             },
+      'minor': wireVersion[1],
+      'pairing': code,
     });
   }
 
@@ -389,6 +419,8 @@ class WireView {
         _onWelcome(m);
       case 'refused':
         _refusal = m;
+        // With no version in common the run has judged nothing.
+        if (m['reason'] != 'version') _pairing = null;
         _link = WireLink.detached;
         _changed = true;
       case 'frame':
@@ -400,6 +432,7 @@ class WireView {
         }
       case 'link':
         _link = WireLink.detached;
+        _detachReason = m['reason'] as String?;
         _changed = true;
       case 'restoration':
         _record = [
@@ -419,6 +452,11 @@ class WireView {
 
   void _onWelcome(WireMessage m) {
     _version = (m['version'] as List).cast<int>();
+    _pairing = null;
+    if (_askedToPair) {
+      _token = m['credential'] as String?;
+      _credentialLife = _token == null ? null : m['expires'] as int?;
+    }
     final run = m['run'] as String;
     _newRun = _runId != null && _runId != run;
     if (_newRun) _commit = null;

@@ -1,4 +1,4 @@
-/// How the shell was started: the wire URL, who the user is, and a token.
+/// How the shell was started: the wire URL, who the user is, a token, a code.
 library;
 
 import 'launch_stub.dart'
@@ -11,6 +11,7 @@ class LaunchConfig {
     this.url,
     this.principal,
     this.token,
+    this.pairing,
     this.connect = false,
   });
 
@@ -22,6 +23,9 @@ class LaunchConfig {
   /// the connect screen everywhere.
   final String? token;
 
+  /// A pairing code, from the fragment of a page only.
+  final String? pairing;
+
   /// Whether to connect at once.
   final bool connect;
 }
@@ -31,6 +35,30 @@ class LaunchConfig {
 /// `/ws` of the page's own origin, and the shell connects at once.
 LaunchConfig launchConfig(List<String> args) => impl.launchConfig(args);
 
+/// The codes of pairing addresses opened while the page is there already;
+/// null where there is no page.
+Stream<String>? launchPairings() => impl.launchPairings();
+
+/// What the fragment `#pairing=CODE` of [page] holds, and the address
+/// without it; null when it has none. `code` is null when it cannot be read:
+/// it has to leave the address all the same.
+({String? code, Uri clean})? pairingIn(Uri page) {
+  const key = 'pairing=';
+  if (!page.fragment.startsWith(key)) return null;
+  String? code;
+  try {
+    code = Uri.decodeComponent(page.fragment.substring(key.length));
+  } on ArgumentError {
+    code = null; // no escape
+  } on FormatException {
+    code = null; // no UTF-8
+  }
+  return (
+    code: code == null || code.isEmpty ? null : code,
+    clean: page.removeFragment(),
+  );
+}
+
 /// The wire URL of a page: `/ws` on its origin, `wss` for `https`.
 String wireUrlOf(Uri page) => Uri(
   scheme: page.scheme == 'https' ? 'wss' : 'ws',
@@ -39,7 +67,7 @@ String wireUrlOf(Uri page) => Uri(
   path: '/ws',
 ).toString();
 
-/// The options of a command line. A token on it is refused.
+/// The options of a command line. A token or a pairing code on it is refused.
 LaunchConfig parseArgs(List<String> args, {String? Function()? readLine}) {
   String? url, principal, token;
   var connect = false;
@@ -56,6 +84,10 @@ LaunchConfig parseArgs(List<String> args, {String? Function()? readLine}) {
     } else if (arg.startsWith('--token')) {
       throw ArgumentError(
         'a token is not given on the command line: use --token-stdin',
+      );
+    } else if (arg.startsWith('--pairing')) {
+      throw ArgumentError(
+        'a pairing code is not given on the command line: type it',
       );
     }
   }

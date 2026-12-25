@@ -13,7 +13,7 @@ import 'fake_run.dart';
 
 const code = 'K7QX-2M9D';
 const credential = '9f2c-the-credential';
-const paired = {
+final paired = <String, Object?>{
   ...welcome,
   'version': [1, 1],
   'credential': credential,
