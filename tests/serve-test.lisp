@@ -485,6 +485,25 @@ its configuration and LOAD after it."
             "an endpoint that authenticates may be known by other names")
         (ok (eql 200 (answer-status (http (port-of served) "/"))))))))
 
+(deftest the-url-of-a-wildcard-bind
+  ;; Listeners that are never started: on a wildcard address Windows asks its user about the
+  ;; firewall. The URLs are composed of the host and the port asked for.
+  (with-small-build (build)
+    (with-gallery-run (run endpoint :counter :authenticate (constantly nil))
+      (loop for (host authority) in '(("0.0.0.0" "127.0.0.1:7000") ("::" "[::1]:7000")
+                                      ("127.0.0.1" "127.0.0.1:7000") ("::1" "[::1]:7000")
+                                      ("10.0.0.0" "10.0.0.0:7000")
+                                      ("shell.example" "shell.example:7000"))
+            for served = (make-instance 'ufl:served-shell
+                                        :build build
+                                        :listener (wws:make-wire-listener
+                                                   endpoint :host host :port 7000
+                                                   :hosts '("localhost" "127.0.0.1")))
+            do (testing host
+                 (ok (equal (format nil "http://~A/" authority) (ufl:served-shell-url served)))
+                 (ok (equal (format nil "ws://~A/ws" authority)
+                            (ufl:served-shell-wire-url served))))))))
+
 (deftest the-built-shell
   ;; The real build, where there is one: made with --no-web-resources-cdn, carrying its
   ;; font, and served whole, the large files too.
