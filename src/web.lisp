@@ -22,21 +22,84 @@ built in app/ when it has its page, else NIL."
       (let ((built (system-file "app/build/web/")))
         (and (web-build-file built "index.html") built))))
 
+(defun script-code (text)
+  "TEXT, a script, without its comments and without the blanks outside its strings. It knows no
+regular expressions: a quote in one hides what is after it up to the end of the line."
+  (with-output-to-string (code)
+    (loop with end = (length text) and quote = nil and index = 0
+          while (< index end)
+          do (let ((character (char text index))
+                   (next (if (< (1+ index) end) (char text (1+ index)) #\Space)))
+               (cond (quote
+                      (write-char character code)
+                      (cond ((char= character #\\)
+                             (write-char next code)
+                             (incf index))
+                            ((or (char= character quote)
+                                 (and (char= character #\Newline) (char/= quote #\`)))
+                             (setf quote nil))))
+                     ((and (char= character #\/) (char= next #\/))
+                      (setf index (or (position #\Newline text :start index) end)))
+                     ((and (char= character #\/) (char= next #\*))
+                      (setf index (1+ (or (search "*/" text :start2 (+ index 2)) end))))
+                     ((member character '(#\Space #\Tab #\Newline #\Return)))
+                     (t (when (find character "\"'`") (setf quote character))
+                        (write-char character code)))
+               (incf index)))))
+
+(defun sets-property-p (name code)
+  "True when CODE, of SCRIPT-CODE, has NAME as a member of an object or assigns to it; to read
+it, as the loader does, is neither."
+  (loop for start = (search name code) then (search name code :start2 (1+ start))
+        while start
+        thereis (let* ((before (string-right-trim "\"'" (subseq code (max 0 (- start 2)) start)))
+                       (end (+ start (length name)))
+                       (after (string-left-trim "\"']" (subseq code end (min (+ end 4)
+                                                                             (length code))))))
+                  (or (uiop:string-suffix-p before "{")
+                      (uiop:string-suffix-p before ",")
+                      (and (uiop:string-prefix-p "=" after)
+                           (not (uiop:string-prefix-p "==" after)))))))
+
+(defun addresses-named (code)
+  "The http: and https: URLs in CODE, of SCRIPT-CODE, from the build's configuration on. The
+loader before it names the CDN in every build."
+  (let ((from (search "_flutter.buildConfig=" code)))
+    (when from
+      (loop for start = (search "http" code :start2 from :test #'char-equal)
+            while start
+            when (or (eql start (search "http://" code :start2 start :test #'char-equal))
+                     (eql start (search "https://" code :start2 start :test #'char-equal)))
+              collect (subseq code start
+                              (position-if (lambda (character) (find character "\"'`")) code
+                                           :start start))
+            do (setf from (+ start (length "http")))))))
+
 (defun web-build-problems (directory)
   "What keeps the build in DIRECTORY from being self-contained, a list of strings, NIL for
-none: the files that are missing, and \"useLocalCanvasKit\" when the loader is not told to take
-CanvasKit from the build (flutter build web without --no-web-resources-cdn)."
+none: the files that are missing; \"useLocalCanvasKit\" when the loader is not told to take
+CanvasKit from the build (flutter build web without --no-web-resources-cdn);
+\"canvasKitBaseUrl\" when flutter_bootstrap.js sets where CanvasKit comes from; and each http:
+or https: URL it names from the build's configuration on.
+
+A look at the text, outside comments, that finds the usual mistakes. The proof that a page
+asks no other host is the requests it makes."
   (let* ((directory (directory-designated directory))
-         (missing (remove-if (lambda (name) (web-build-file directory name))
-                             '("flutter_bootstrap.js" "main.dart.js" "canvaskit/canvaskit.wasm")))
          (bootstrap (web-build-file directory "flutter_bootstrap.js"))
          ;; Latin-1 decodes any octets, and the text looked for is ASCII.
-         (local (and bootstrap
-                     (search "\"useLocalCanvasKit\":true"
-                             (uiop:read-file-string bootstrap :external-format :latin-1)))))
-    (if (and bootstrap (not local))
-        (append missing (list "useLocalCanvasKit"))
-        missing)))
+         (code (and bootstrap
+                    (script-code (uiop:read-file-string bootstrap :external-format :latin-1)))))
+    (append (remove-if (lambda (name) (web-build-file directory name))
+                       '("flutter_bootstrap.js" "main.dart.js" "flutter.js"
+                         "canvaskit/canvaskit.wasm" "canvaskit/canvaskit.js"
+                         ;; the variant Chrome and Edge load
+                         "canvaskit/chromium/canvaskit.wasm" "canvaskit/chromium/canvaskit.js"))
+            (when code
+              (append (unless (search "\"useLocalCanvasKit\":true" code)
+                        (list "useLocalCanvasKit"))
+                      (when (sets-property-p "canvasKitBaseUrl" code)
+                        (list "canvasKitBaseUrl"))
+                      (addresses-named code))))))
 
 (defun checked-web-build (build)
   "The directory of BUILD, absolute, once it is there with its page and self-contained."

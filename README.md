@@ -91,7 +91,7 @@ Then serve it beside the wire of an endpoint (ui-wire's `wire-endpoint`), on one
 
 The page takes the wire from its own origin and connects at once. `serve-shell` looks for the build in `:build`, else in `ui-flutter:*web-build*`, else in `app/build/web/`. Its other keys (`:host`, `:port`, `:hosts`, `:origins`, `:on-accept`, `:backend`) are those of ui-wire's `make-wire-listener`.
 
-- **The build is checked first.** No `index.html`: `web-build-not-found` (restart `use-value`). A file missing, or a build made without `--no-web-resources-cdn`, which would ask a CDN: `web-build-not-self-contained` (restart `continue`: serve it anyway).
+- **The build is checked first.** No `index.html`: `web-build-not-found` (restart `use-value`). A file of the loader, the program or CanvasKit missing, a build made without `--no-web-resources-cdn`, which would ask a CDN, or a `flutter_bootstrap.js` of your own that sets `canvasKitBaseUrl` or names an `http:` or `https:` address: `web-build-not-self-contained` (restart `continue`: serve it anyway). `(ui-flutter:web-build-problems directory)` gives the list. It is a look at the text, not a proof.
 - **Caching.** Every file is `no-cache` with an `ETag`, so a browser asks again and gets a 304; the icons may be kept for a day.
 - **Policy.** Every file is sent with `ui-flutter:*shell-content-security-policy*`, read when `serve-shell` is called: scripts, styles, fonts and connections of the page's own origin only.
 - **A file that cannot be read**, because a build is writing it, is a 500 with the same headers, `no-store` and a fixed text. The reason is a warning in the server's log.
