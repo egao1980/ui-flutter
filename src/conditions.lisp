@@ -24,12 +24,14 @@ the name of the tool.")
                      (tool-not-found-name condition)))))
 
 (define-condition shell-not-found (tool-not-found)
-  ()
-  (:documentation "The program of LAUNCH-SHELL is not there. Restart USE-VALUE: another
-executable.")
+  ((cause :initarg :cause :initform nil :reader shell-not-found-cause
+          :documentation "What process-protocol signalled, or NIL when there is no file."))
+  (:documentation "The program of LAUNCH-SHELL is not there, or is there and is no program: then
+CAUSE says why it did not start. Restart USE-VALUE: another executable.")
   (:report (lambda (condition stream)
-             (format stream "There is no shell at ~A. Build it (flutter build windows, in app/), or set *SHELL-EXECUTABLE*."
-                     (tool-not-found-name condition)))))
+             (format stream "There is no shell at ~A.~@[ It did not start: ~A~] Build it (flutter build windows, in app/), or set *SHELL-EXECUTABLE*."
+                     (tool-not-found-name condition)
+                     (shell-not-found-cause condition)))))
 
 ;;; ---- Golden sessions ----
 
@@ -59,7 +61,8 @@ executable.")
 (define-condition harness-malformed-line (harness-error)
   ((line :initarg :line :reader harness-error-line))
   (:documentation "A line of the process that is none of the protocol. Restart CONTINUE: drop
-it and wait on.")
+it and wait on. After a line that is no UTF-8 (LINE has U+FFFD for the bytes that are none)
+nothing more is read of the process: a wait that goes on ends in HARNESS-PROCESS-DIED.")
   (:report (lambda (condition stream)
              (format stream "The harness process wrote a line that is no protocol: ~S"
                      (harness-error-line condition)))))
@@ -77,12 +80,28 @@ it and wait on.")
   (:report (lambda (condition stream)
              (format stream "The harness process refused: ~A" (harness-error-text condition)))))
 
+(define-condition harness-request-unwritable (harness-error)
+  ((cause :initarg :cause :reader harness-error-cause))
+  (:documentation "What was to be sent to the process has no form as a line of JSON in UTF-8.
+CAUSE says why. Nothing was written; the process serves on.")
+  (:report (lambda (condition stream)
+             (format stream "This cannot be written to the harness process: ~A"
+                     (harness-error-cause condition)))))
+
+(define-condition harness-not-stopped (harness-error)
+  ((seconds :initarg :seconds :reader harness-error-seconds))
+  (:documentation "The process, or a child of it that holds its output, is still there SECONDS
+after it was killed. Restart CONTINUE: kill it again and wait as long again.")
+  (:report (lambda (condition stream)
+             (format stream "The harness process, or a child of it, is still there ~A second~:P after it was killed."
+                     (harness-error-seconds condition)))))
+
 ;;; ---- The shell ----
 
 (define-condition shell-url-error (ui-flutter-error)
   ((url :initarg :url :reader shell-url-error-url))
   (:documentation "URL is none a shell is started on. Restart USE-VALUE: another URL.")
-  (:report "The URL of a shell is a string that begins with ws:// or wss:// and has no query, no fragment and no user info (no ?, # or @)."))
+  (:report "The URL of a shell is a string that begins with ws:// or wss://, names a host, and has no query, no fragment, no user info (no ?, # or @) and no control character."))
 
 (define-condition shell-target-not-built (ui-flutter-error)
   ((target :initarg :target :reader shell-target-not-built-target))
@@ -95,4 +114,12 @@ it and wait on.")
   ()
   (:documentation "The token of LAUNCH-SHELL cannot travel as one line. Knows no more than
 that: the token is not in it.")
-  (:report "The token of a shell is a string of one line: it has no line end in it."))
+  (:report "The token of a shell is a string of one line, or a function that returns one: it has no line end in it and can be written in UTF-8."))
+
+(define-condition shell-token-timeout (ui-flutter-error)
+  ((seconds :initarg :seconds :reader shell-token-timeout-seconds))
+  (:documentation "The shell did not take its token from its standard input within SECONDS. It
+was killed.")
+  (:report (lambda (condition stream)
+             (format stream "The shell did not read its token within ~A second~:P."
+                     (shell-token-timeout-seconds condition)))))

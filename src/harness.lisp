@@ -8,7 +8,14 @@
 ;;; they were written, puts each `wire` and `closed` line on its channel, and stops at the
 ;;; answer it waits for. The process writes all a request caused before the answer to it, so
 ;;; when a request returns, what it caused is on the channels. The end of the output comes
-;;; after every line, so a process that dies loses none.
+;;; after every line, so a process that dies loses none. A last line without a line end is
+;;; none: the process died in the middle of it.
+;;;
+;;; A line that is no UTF-8 ends the reading: the output is not what this side takes it for.
+;;; The wait that meets the end signals the line, a later one the end of the process.
+;;;
+;;; Nothing here waits without a bound for a process to go. What outlives a kill is a
+;;; HARNESS-NOT-STOPPED.
 ;;;
 ;;; One thread at a time may receive from the channels of a process or wait for an answer.
 ;;; CHANNEL-SEND may be called from any thread.
@@ -21,9 +28,15 @@
    (handle :initarg :handle :reader process-handle)
    (lines :initarg :lines :reader process-lines
           :documentation "The channel the reader thread feeds: a text per line, then :EOF.")
-   (reader :initarg :reader :reader process-reader)
+   (reader :accessor process-reader)
+   (reader-done :initform (bt:make-semaphore) :reader process-reader-done
+                :documentation "Signalled once, as the last thing the reader thread does.")
+   (undecoded :initform nil :accessor process-undecoded
+              :documentation "The line that was no UTF-8 and ended the reading, until a wait
+signals it. Set by the reader before it closes LINES.")
    (output :initform (bt:make-lock "ui-flutter harness input") :reader process-output-lock
            :documentation "Held while a line is written to the process, and for nothing else.")
+   (stopped :initform nil :accessor process-stopped-p)
    (stderr-file :initarg :stderr-file :accessor process-stderr-file)
    (stderr-text :initform "" :accessor process-stderr-text
                 :documentation "What STDERR-FILE held, once it is deleted.")
@@ -71,24 +84,51 @@
            (values :answer (json-member ctl "id") ctl))
           (t (values :malformed line)))))
 
-(defun pump-lines (output feed)
-  "The reader thread: every line of OUTPUT to the channel FEED, which is closed at the end."
-  (unwind-protect
-       (handler-case (loop for line = (read-line output nil)
-                           while line
-                           do (ui-wire:channel-send feed (string-right-trim '(#\Return) line)))
-         ;; a pipe that breaks is the end of what the process said
-         (stream-error () nil))
-    (ui-wire:channel-close feed)))
+(defun read-output-line (output)
+  "The next line of OUTPUT, without its line end, and whether it was all UTF-8; NIL at the end.
+What follows the last line end is no line."
+  (let ((utf-8-p t))
+    (multiple-value-bind (line cut-p)
+        (handler-bind ((encoding-protocol:encoding-transcode-error
+                         (lambda (condition)
+                           (setf utf-8-p nil)
+                           (use-value encoding-protocol:+replacement-character+ condition))))
+          (read-line output nil))
+      (and line (not cut-p) (values (string-right-trim '(#\Return) line) utf-8-p)))))
 
-(defun write-harness-line (process object)
-  "Write the JSON OBJECT as one line to PROCESS. A STREAM-ERROR when it is gone."
-  (let ((line (json-protocol:encode object))
-        (input (process-protocol:stdin (process-handle process))))
-    (bt:with-lock-held ((process-output-lock process))
-      (write-string line input)
-      (write-char #\Newline input)
-      (finish-output input))))
+(defun pump-lines (process output feed)
+  "The reader thread of PROCESS: every line of OUTPUT to the channel FEED, which is closed at
+the end, or at the first line that is no UTF-8."
+  (unwind-protect
+       (handler-case (loop
+                       (multiple-value-bind (line utf-8-p) (read-output-line output)
+                         (cond ((null line) (return))
+                               (utf-8-p (ui-wire:channel-send feed line))
+                               (t (setf (process-undecoded process) line)
+                                  (return)))))
+         ;; a pipe that breaks is the end of what the process said
+         (stream-error () nil)
+         ;; a stream that offers no restart for a bad byte
+         (encoding-protocol:encoding-transcode-error (condition)
+           (setf (process-undecoded process) (princ-to-string condition))))
+    (ui-wire:channel-close feed)
+    (bt:signal-semaphore (process-reader-done process))))
+
+(defun harness-line (process object)
+  "The JSON OBJECT as the text of a line, or HARNESS-REQUEST-UNWRITABLE."
+  (handler-case (json-protocol:encode object)
+    (json-protocol:json-error (condition)
+      (error 'harness-request-unwritable :process process :cause condition))))
+
+(defun write-harness-line (process line)
+  "Write the text LINE and a line end to PROCESS. A STREAM-ERROR when it is gone."
+  (let ((input (process-protocol:stdin (process-handle process))))
+    (handler-case (bt:with-lock-held ((process-output-lock process))
+                    (write-string line input)
+                    (write-char #\Newline input)
+                    (finish-output input))
+      (encoding-protocol:encoding-transcode-error (condition)
+        (error 'harness-request-unwritable :process process :cause condition)))))
 
 ;;; ---- Waiting ----
 
@@ -134,8 +174,8 @@ is of one. Returns what PARSE-LINE does; :EOF at the end of the output, NIL when
 
 (defun await (process seconds wanted)
   "Take the lines of PROCESS until WANTED, a function of what PARSE-LINE returns, is true of
-one, and return its value. No such line within SECONDS: HARNESS-TIMEOUT. A process that
-ended: HARNESS-PROCESS-DIED."
+one, and return its value. No such line within SECONDS: HARNESS-TIMEOUT. A line that is no
+UTF-8: HARNESS-MALFORMED-LINE. A process that ended: HARNESS-PROCESS-DIED."
   (loop with deadline = (deadline-in seconds)
         do (multiple-value-bind (kind value more) (next-event process (seconds-left deadline))
              (case kind
@@ -143,7 +183,10 @@ ended: HARNESS-PROCESS-DIED."
                         (continue ()
                           :report "Wait as long again."
                           (setf deadline (deadline-in seconds)))))
-               (:eof (signal-death process))
+               (:eof (let ((line (shiftf (process-undecoded process) nil)))
+                       (if line
+                           (signal-malformed process line)
+                           (signal-death process))))
                (t (let ((found (funcall wanted kind value more)))
                     (when found (return found))))))))
 
@@ -175,11 +218,12 @@ whoever asked has left."
 (defun request (process seconds op &rest members)
   "Ask PROCESS for OP with MEMBERS, conses of a name and a JSON value, and return the ctl
 object of the answer. An answer that says no: HARNESS-REFUSED."
-  (let ((id (incf (process-last-id process))))
+  (let* ((id (1+ (process-last-id process)))
+         (line (harness-line process
+                             (list (cons "ctl" (list* (cons "id" id) (cons "op" op) members))))))
+    (setf (process-last-id process) id)
     ;; A process that is gone cannot be written to. The wait finds that out, with the code.
-    (handler-case (write-harness-line process
-                                      (list (cons "ctl" (list* (cons "id" id) (cons "op" op)
-                                                               members))))
+    (handler-case (write-harness-line process line)
       (stream-error () nil))
     (let ((answer (await-answer process id seconds)))
       (unless (json-protocol:true-p (json-member answer "ok"))
@@ -216,14 +260,17 @@ object of the answer. An answer that says no: HARNESS-REFUSED."
            (setf handle (process-protocol:launch command :directory directory
                                                          :input :stream :output :stream
                                                          :error-output stderr
+                                                         :external-format :utf-8
                                                          :process-group t))
-           (let ((output (process-protocol:stdout handle)))
-             (prog1 (make-instance 'harness-process
-                                   :command command :handle handle :lines lines
-                                   :stderr-file stderr
-                                   :reader (bt:make-thread (lambda () (pump-lines output feed))
-                                                           :name "ui-flutter harness reader"))
-               (setf launched t))))
+           (let ((output (process-protocol:stdout handle))
+                 (process (make-instance 'harness-process
+                                         :command command :handle handle :lines lines
+                                         :stderr-file stderr)))
+             (setf (process-reader process)
+                   (bt:make-thread (lambda () (pump-lines process output feed))
+                                   :name "ui-flutter harness reader")
+                   launched t)
+             process))
       (unless launched
         (when handle (process-protocol:kill handle :force t :tree t))
         (uiop:delete-file-if-exists stderr)))))
@@ -234,13 +281,14 @@ object of the answer. An answer that says no: HARNESS-REFUSED."
 once it said ready. COMMAND, a list of a program and its arguments, replaces the command.
 
 No dart: DART-NOT-FOUND, restart USE-VALUE. No ready within TIMEOUT seconds:
-HARNESS-TIMEOUT, restart CONTINUE. The process ends first: HARNESS-PROCESS-DIED. Another
-protocol: HARNESS-REFUSED. However this is left, but by its value, the process is stopped."
+HARNESS-TIMEOUT, restart CONTINUE. The process ends first: HARNESS-PROCESS-DIED. Output that
+is no UTF-8 before it is ready: HARNESS-MALFORMED-LINE. Another protocol: HARNESS-REFUSED.
+However this is left, but by its value, the process is stopped."
   (let ((process (launch-harness (or command (dart-command dart)) directory))
         (ready nil))
     (unwind-protect (progn (await-ready process timeout)
-                           (setf ready t)
-                           process)
+                      (setf ready t)
+                      process)
       (unless ready (stop-harness-process process :timeout 2)))))
 
 (defun harness-process-alive-p (process)
@@ -269,21 +317,44 @@ protocol: HARNESS-REFUSED. However this is left, but by its value, the process i
       (handler-case (delete-file file)
         (file-error () nil)))))
 
+(defparameter *kill-seconds* 10
+  "Seconds a harness process and its children have to be gone once they are killed.")
+
+(defun ended-p (handle seconds)
+  "True when the process of HANDLE ends within SECONDS."
+  (handler-case (progn (process-protocol:wait handle :timeout seconds) t)
+    (process-protocol:process-timeout-error () nil)))
+
+(defun kill-harness (process)
+  "Kill PROCESS and its children. True when, within *KILL-SECONDS*, it ended and its reader met
+the end of its output, which a child that lives on would hold open."
+  (let ((handle (process-handle process))
+        (deadline (deadline-in *kill-seconds*)))
+    (handler-case (process-protocol:kill handle :force t :tree t)
+      ;; whether it went is what the waits say
+      (process-protocol:process-error () nil))
+    (and (ended-p handle *kill-seconds*)
+         (or (not (bt:thread-alive-p (process-reader process)))
+             (bt:wait-on-semaphore (process-reader-done process)
+                                   :timeout (seconds-left deadline))))))
+
 (defun stop-harness-process (process &key (timeout 10))
   "Close the input of PROCESS, which ends it, and wait; after TIMEOUT seconds kill it and its
-children. Idempotent. Returns the exit code."
+children. Idempotent. Returns the exit code. One of them is still there some seconds after the
+kill: HARNESS-NOT-STOPPED, restart CONTINUE; a later call tries again."
   (let ((handle (process-handle process)))
-    (when (process-stderr-file process)
+    (unless (process-stopped-p process)
       (let ((input (process-protocol:stdin handle)))
         (handler-case (close input)
           (stream-error () (close input :abort t))))
-      (handler-case (process-protocol:wait handle :timeout timeout)
-        (process-protocol:process-timeout-error () nil))
+      (ended-p handle timeout)
       ;; Also after an end of its own: a child left behind would hold the pipe open, and the
       ;; reader would wait for it.
-      (process-protocol:kill handle :force t :tree t)
-      (process-protocol:wait handle :timeout 30)
-      (bt:join-thread (process-reader process))
+      (loop until (kill-harness process)
+            do (restart-case (error 'harness-not-stopped :process process
+                                                         :seconds *kill-seconds*)
+                 (continue () :report "Kill it again and wait as long again.")))
+      (setf (process-stopped-p process) t)
       (close (process-protocol:stdout handle))
       (drop-stderr-file process))
     (process-protocol:exit-code handle)))
@@ -313,10 +384,12 @@ stopped when BODY is left. The values of BODY."
 (defmethod ui-wire:channel-send ((channel harness-channel) text)
   (flet ((closed () (error 'ui-wire:wire-channel-closed :channel channel)))
     (unless (channel-open channel) (closed))
-    (handler-case (write-harness-line (channel-process channel)
-                                      (list (cons "wire" text)
-                                            (cons "channel" (channel-number channel))))
-      (stream-error () (closed)))))
+    (let ((process (channel-process channel)))
+      (handler-case (write-harness-line
+                     process
+                     (harness-line process (list (cons "wire" text)
+                                                 (cons "channel" (channel-number channel)))))
+        (stream-error () (closed))))))
 
 (defmethod ui-wire:channel-receive ((channel harness-channel) &key (timeout 0))
   (let ((process (channel-process channel))
@@ -350,13 +423,20 @@ stopped when BODY is left. The values of BODY."
 (defun harness-request (harness op &rest members)
   (apply #'request (dart-harness-process harness) (harness-timeout-seconds harness) op members))
 
+(defun release-view (harness op &rest members)
+  "Ask for OP, after which the view of before is gone, and its channels with it: they are
+closed, whether the process said so of each (ours does) or not."
+  (apply #'harness-request harness op members)
+  (dolist (channel (process-channels (dart-harness-process harness)))
+    (setf (channel-open channel) nil)))
+
 (defun make-dart-harness (process &key setup (timeout 10))
   "A DART-HARNESS on PROCESS for one script: a new view made from SETUP, the script's setup (a
 JSON object, or NIL). TIMEOUT: the seconds each request waits for its answer. One process
-serves any number of harnesses, one after the other."
+serves any number of harnesses, one after the other: the view before this one is released, and
+its channels are closed."
   (let ((harness (make-instance 'dart-harness :process process :timeout timeout)))
-    (harness-request harness "make"
-                     (cons "setup" (or setup (make-hash-table :test 'equal))))
+    (release-view harness "make" (cons "setup" (or setup (make-hash-table :test 'equal))))
     harness))
 
 (defmethod ui-wire.conformance:conformance-connect ((harness dart-harness))
@@ -387,6 +467,6 @@ serves any number of harnesses, one after the other."
 
 (defmethod ui-wire.conformance:conformance-close ((harness dart-harness))
   ;; A process that is gone holds no view.
-  (handler-case (harness-request harness "close")
+  (handler-case (release-view harness "close")
     (harness-process-died () nil))
   nil)

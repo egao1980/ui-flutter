@@ -130,14 +130,20 @@ view owes for a message goes first: a player lets the view answer each before th
   (cdr (assoc name (third node))))
 
 (defun form-fields (nodes)
-  "The field plist of the input components among NODES and below them, in tree order. A
-checkbox is a field only while it is checked."
+  "The field plist of the input components among NODES and below them, in tree order: what the
+submit of a form with these children carries. NODES are as in a snapshot, lists of a class, a
+key, an alist of props and the children. A checkbox or a switch is a field only while it is
+checked, as in a browser, with its value."
+  ;; Open: a UI-PROTOCOL:COMBOBOX is no CANVAS-PROTOCOL:INPUT-COMPONENT, so it is no field here,
+  ;; while formFields of packages/ui_flutter takes it. No session has one in a form, and
+  ;; ui-protocol states no form rule that would settle it.
   (loop for node in nodes
         for class = (first node)
         for name = (node-prop node :name)
         when (and (subtypep class 'canvas-protocol:input-component)
                   name
-                  (or (not (subtypep class 'canvas-protocol:checkbox))
+                  (or (not (or (subtypep class 'canvas-protocol:checkbox)
+                               (subtypep class 'canvas-protocol:switch)))
                       (node-prop node :checked)))
           collect (intern (string-upcase name) :keyword)
           and collect (or (node-prop node :value) "")

@@ -10,6 +10,7 @@
                "ui-protocol/headless"
                "ui-protocol/gallery"
                (:version "canvas-protocol" "0.11.0")
+               (:version "encoding-protocol" "0.21.0")
                (:version "json-protocol" "0.17.0")
                (:version "process-protocol" "0.17.0")
                (:version "process-backend-uiop" "0.8.0")
