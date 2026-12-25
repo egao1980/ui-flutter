@@ -404,6 +404,47 @@
              (ok (eql 0 (ufl:shell-wait shell :timeout 60))))
         (stopped shell)))))
 
+(defun urls-with-verdict (verdict scheme target rests)
+  "Those of RESTS that LAUNCH-SHELL for TARGET finds, after SCHEME, to be VERDICT: :REFUSED
+(SHELL-URL-ERROR) or :TAKEN, when it gets as far as the program, which is not there, so that
+nothing starts."
+  (remove verdict rests
+          :test-not #'eq
+          :key (lambda (rest)
+                 (handler-case (ufl:launch-shell (format nil "~A://~A" scheme rest)
+                                                 :target target
+                                                 :executable "/no/such/place/opener")
+                   (ufl:shell-url-error () :refused)
+                   (ufl:shell-not-found () :taken)))))
+
+(deftest a-url-that-would-be-quoted-is-no-page
+  ;; rundll32 hands on the rest of its command line as it stands: with a character that has
+  ;; to be quoted there, what it opens is not the URL that was checked.
+  (loop for (target scheme) in '((:web "http") (:web "https") (:desktop "ws") (:desktop "wss"))
+        do (flet ((taken (&rest rests) (urls-with-verdict :taken scheme target rests)))
+             (testing (format nil "~A, ~A" target scheme)
+               (ok (null (taken "127.0.0.1:8080/a b\" --incognito \"x"
+                                "127.0.0.1:8080/%TEMP%&calc|x^y"
+                                "a\\b/c" "h/\\..\\..\\x"))
+                   "the URLs of the review")
+               (ok (null (taken " /x" "  " "%20/x" "/x" ":80/" "" "." "[]/x" "[::1/x" "[::1]x/"))
+                   "no host, or none but blanks")
+               (ok (null (taken (format nil "h~C.example/" (code-char #x202E))
+                                (format nil "b~Ccher.example/" (code-char 252))
+                                (format nil "h/~C" (code-char 233))
+                                (format nil "h/~C" (code-char #x661))))
+                   "a character that is not ASCII")
+               (ok (null (taken "h/a b" "h/\"" "h/'" "h/\\" "h/^" "h/|" "h/&" "h/<" "h/>" "h/`"
+                                "h/{" "h/}"))
+                   "a character a command line has a use for")
+               (ok (null (taken "h/%" "h/%4" "h/%zz" "h/%PATH%")) "a % that is no escape")
+               (ok (null (urls-with-verdict
+                          :refused scheme target
+                          '("127.0.0.1:8080/" "127.0.0.1:8080" "localhost" "[::1]:8080/ws" "[::1]"
+                            "shell.example/a/b.html" "xn--bcher-kva.example/" "h/%C3%A9%20x"
+                            "h/-._~!$()*+,;=:")))
+                   "what is a URL is taken")))))
+
 (deftest the-opener-of-urls
   (let* ((ufl:*url-opener* nil)
          (opener (ufl:find-url-opener)))
