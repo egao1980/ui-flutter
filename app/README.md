@@ -8,7 +8,7 @@ flutter build web --release --no-web-resources-cdn
 ```
 
 - **Desktop:** `ui_flutter_shell.exe --url=ws://127.0.0.1:7000/ws --connect [--principal=NAME] [--token-stdin]`. A token is the first line of standard input, never an option and never part of the URL.
-- **Web:** the page connects to `/ws` on its own origin. A token is typed on the connect screen and kept in memory.
+- **Web:** `ui-flutter:serve-shell` serves the build and the wire on one port (see the [README](../README.md#the-web-shell)); the page connects to `/ws` on its own origin. A token is typed on the connect screen and kept in memory.
 - When the link drops the shell keeps the view and returns on a new channel.
 
 Tests: `flutter test`.
