@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.json text eol=lf
+*.dart text eol=lf
+*.yaml text eol=lf
+*.lisp text eol=lf
+*.asd text eol=lf
+*.ros text eol=lf

@@ -1,0 +1,17 @@
+# Dart and Flutter
+.dart_tool/
+build/
+.packages
+packages/*/pubspec.lock
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+cl-repo.lock
+.cl-repository/
+.qlot/
+*.fasl
+*.dx64fsl
+*.lx64fsl
+*.wx64fsl
+.DS_Store
