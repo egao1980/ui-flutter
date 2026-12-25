@@ -72,13 +72,25 @@ time; only the icons may be a day old."
 is for CanvasKit, 'unsafe-inline' for the style elements the engine writes; connect-src 'self'
 takes in the WebSocket of the same host and port.")
 
+(defun failed-answer (request condition)
+  "The answer when a file could not be read, such as one a build is writing. CONDITION goes to
+whoever runs the server, as a warning; the client gets a fixed text."
+  (declare (ignore request))
+  (warn "A file of the web shell could not be served: ~A" condition)
+  (list 500
+        (list :content-type "text/plain; charset=utf-8" :cache-control "no-store")
+        (list "Internal Server Error")))
+
 (defun web-build-app (build)
-  "The Clack app of the files of BUILD, a checked directory, with the headers of every answer."
+  "The Clack app of the files of BUILD, a checked directory, with the headers of every answer,
+that of a failure too."
   (middleware-backend-clack:clack-app
    (middleware-protocol:make-handler
-    '(middleware-headers:response-headers-handler middleware-backend-clack:clack-handler)
+    '(middleware-headers:response-headers-handler middleware-protocol:error-handler
+      middleware-backend-clack:clack-handler)
     :app (middleware-static:static-files-app build :cache-control #'shell-cache-control
                                                    :etag :stat)
+    :error-function #'failed-answer
     :response-headers (list :content-security-policy *shell-content-security-policy*
                             :x-content-type-options "nosniff"
                             :referrer-policy "no-referrer"))))

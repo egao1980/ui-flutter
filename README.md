@@ -94,6 +94,7 @@ The page takes the wire from its own origin and connects at once. `serve-shell` 
 - **The build is checked first.** No `index.html`: `web-build-not-found` (restart `use-value`). A file missing, or a build made without `--no-web-resources-cdn`, which would ask a CDN: `web-build-not-self-contained` (restart `continue`: serve it anyway).
 - **Caching.** Every file is `no-cache` with an `ETag`, so a browser asks again and gets a 304; the icons may be kept for a day.
 - **Policy.** Every file is sent with `ui-flutter:*shell-content-security-policy*`, read when `serve-shell` is called: scripts, styles, fonts and connections of the page's own origin only.
+- **A file that cannot be read**, because a build is writing it, is a 500 with the same headers, `no-store` and a fixed text. The reason is a warning in the server's log.
 
 `launch-shell :target :web` starts the system's program for URLs, or `ui-flutter:*url-opener*`, with the URL as its only added argument. Only a string without a directory is looked up on `PATH`; a pathname, or a string with a directory, is a file, a relative one from `*default-pathname-defaults*`, and one that is not there is `shell-not-found`. `stop-shell` on what it returns closes no browser: it waits for the opener, 5 seconds by default, and returns its exit code, or NIL when it is still running. The opener is a stand-in in the tests; the system's own has not been run by them.
 
