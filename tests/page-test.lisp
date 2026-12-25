@@ -232,7 +232,8 @@ setTimeout(() => { throw new Error('thrown on purpose'); }, 0);~%"
 (deftest without-a-browser-the-page-tests-say-so
   ;; Each on a report of its own, with no browser to find.
   (let ((browser:*browser-executable-candidates* '())
-        (browser:*browser-executable-names* '()))
+        (browser:*browser-executable-names* '())
+        (rove:*enable-colors* nil))
     (ok (null (installed-browsers)))
     (dolist (name '(what-a-page-does-wrong-is-seen the-page-attaches-by-itself))
       (when (or (eq name 'what-a-page-does-wrong-is-seen) (ufl:find-web-build))

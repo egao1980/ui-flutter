@@ -593,10 +593,14 @@ SELECTOR, once it is there. The centre, or NIL when the node did not show."
   (page-js page "document.activeElement ? (document.activeElement.getAttribute('aria-label') || '') : ''"))
 
 (defun type-into (page label text)
-  "Click the text field LABEL of PAGE and, once it has the focus, type TEXT. True when the
-field took the focus."
+  "Click the text field LABEL of PAGE and, once it takes text, type TEXT. True when the field
+took the focus and was made ready."
   (and (tap page "input" label)
        (page-until page (lambda () (equal label (focused-label page))))
+       ;; Flutter sets the field up after it has the focus, its font with the rest, and empties
+       ;; it then: what is typed before that is lost.
+       (page-until page (lambda ()
+                          (eq t (page-js page "document.activeElement.style.fontSize !== ''"))))
        (progn (browser:cdp-call (page-browser page) "Input.insertText" (list :text text))
          t)))
 
