@@ -43,7 +43,7 @@ class FileRequest {
       take(rest);
       filters.add((name, patterns));
     }
-    final dir = props['initial-directory'];
+    final dir = props['directory'];
     final title = props['title'];
     return FileRequest(
       mode: mode is Kw ? mode.name : (mode is String ? mode : 'open'),

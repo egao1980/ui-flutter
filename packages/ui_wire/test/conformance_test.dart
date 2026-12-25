@@ -37,6 +37,59 @@ void main() {
     }
   });
 
+  test('a setup says what an event reports, for all classes and per class', () {
+    final view = viewFromSetup({
+      'reports': [
+        ['search', 'text'],
+      ],
+      'reported': [
+        ['ui-protocol:checkbox', 'change', 'checked'],
+        ['ui-protocol:text-input', 'change', 'value'],
+      ],
+    });
+    final (ours, theirs) = MemoryChannel.pair();
+    view.connect(theirs);
+    for (final message in [
+      {
+        'type': 'welcome',
+        'version': [1, 0],
+        'run': 'r',
+        'view': 1,
+        'class': 'full',
+        'commit': 1,
+      },
+      {
+        'type': 'frame',
+        'kind': 'tree',
+        'commit': 1,
+        'seen': 0,
+        'keys': [
+          [1, 'news'],
+          [2, 'name'],
+          [3, 'other'],
+        ],
+        'ops': [
+          ['create', 1, 'ui-protocol:checkbox', <Object?>[]],
+          ['create', 2, 'ui-protocol:text-input', <Object?>[]],
+          ['create', 3, 'ui-protocol:slider', <Object?>[]],
+          ['insert', 0, 1, 0],
+          ['insert', 0, 2, 1],
+          ['insert', 0, 3, 2],
+        ],
+      },
+    ]) {
+      ours.send(jsonEncode(message));
+    }
+    view.pump();
+    view.fire(['news'], 'change', [true]);
+    view.fire(['name'], 'change', ['Ada']);
+    view.fire(['name'], 'search', ['A']);
+    view.fire(['other'], 'change', [3]);
+    expect(view.nodeAt(['news'])!.props, {'checked': true});
+    expect(view.nodeAt(['name'])!.props, {'value': 'Ada', 'text': 'A'});
+    expect(view.nodeAt(['other'])!.props, isEmpty);
+  });
+
   group('the player', () {
     test('patterns', () {
       final binds = <String, Object?>{};

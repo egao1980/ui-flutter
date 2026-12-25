@@ -40,12 +40,18 @@ typedef HarnessFactory = ConformanceHarness Function(
   Map<String, Object?> setup,
 );
 
-/// The arguments of a [WireView] a script's `setup` asks for.
+/// The [WireView] a script's `setup` asks for. What an event reports is said
+/// by `reports`, rows of an event and a prop for every class, and by
+/// `reported`, rows of a class, an event and a prop; then by [reportedProp].
 WireView viewFromSetup(
   Map<String, Object?> setup, {
   String? Function(String nodeClass, String event)? reportedProp,
 }) {
   final principal = setup['principal'];
+  final reported = {
+    for (final row in (setup['reported'] as List?) ?? const [])
+      ((row as List)[0] as String, row[1] as String): row[2] as String,
+  };
   return WireView(
     id: decodeValue(setup['id']),
     viewClass: (setup['class'] as String?) ?? 'full',
@@ -58,7 +64,8 @@ WireView viewFromSetup(
       for (final pair in (setup['reports'] as List?) ?? const [])
         (pair as List)[0] as String: pair[1] as String,
     },
-    reportedProp: reportedProp,
+    reportedProp: (nodeClass, event) =>
+        reported[(nodeClass, event)] ?? reportedProp?.call(nodeClass, event),
   );
 }
 

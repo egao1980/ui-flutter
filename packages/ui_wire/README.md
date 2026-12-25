@@ -11,6 +11,7 @@ The view end of [ui-wire](https://github.com/egao1980/ui-wire) 1.0 in Dart: what
 | `ws.dart` | `connectWebSocket(uri)`: `dart:io` on the VM and on desktop, the browser's `WebSocket` on the web |
 | `view.dart` | `WireView`: tree, frames, events, the outbox, the return, a new run |
 | `conformance.dart` | the player for ui-wire's `view/*.json` scripts, `ConformanceHarness`, `WireViewHarness` |
+| `conformance_server.dart` | `ConformanceServer`, `serveConformance`: the view end behind a line protocol, for the player in Lisp. The process is `dart run ui_wire:conformance_harness`; the protocol is in the [README of the repository](../../README.md#the-conformance-harness) |
 
 ```dart
 final view = WireView(principal: 'Ada', token: token, reports: {'change': 'value'});
@@ -40,3 +41,5 @@ dart test -p chrome -c dart2wasm  # Chrome, WebAssembly
 ```
 
 `test/conformance/` is a copy of ui-wire's `tests/conformance/protocol.json` and `view/`, with `MANIFEST.sha256` naming the commit it was taken from. After a new copy: `dart run tool/gen_admission.dart`, then `dart format .`. It writes `lib/src/admission.g.dart` and `lib/src/conformance_scripts.g.dart` (the scripts as constants, for the browser, which has no files). `test/data_test.dart` holds both against the files.
+
+`test/golden/` holds the golden sessions, recorded in Lisp; `test/golden_test.dart` plays them. They are never edited by hand: see [Golden sessions](../../README.md#golden-sessions). Their `setup` has `reported`, rows of a class, an event and the prop the event reports.

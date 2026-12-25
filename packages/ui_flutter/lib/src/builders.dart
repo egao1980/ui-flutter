@@ -1,5 +1,5 @@
-/// The widgets of the ui-protocol 0.7.0 vocabulary, by the catalog's widget
-/// names. Material widgets.
+/// The widgets of ui-protocol's vocabulary, by the catalog's widget names.
+/// Material widgets.
 library;
 
 // Material is still in the SDK; its replacement is a pub.dev package.
@@ -8,11 +8,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ui_wire/ui_wire.dart';
 
+import 'controls.dart';
+import 'lists.dart';
 import 'node.dart';
 import 'service_widgets.dart';
 import 'text_field.dart';
 
-/// Widget name to builder, for every `widget` of `catalog.json` and the two
+/// Widget name to builder, for every `widget` of `catalog.json` and the
 /// degraded forms.
 final Map<String, NodeBuilder> standardBuilders = {
   'window': _window,
@@ -31,8 +33,8 @@ final Map<String, NodeBuilder> standardBuilders = {
   'textarea': (c) => WireTextField(c, kind: TextFieldKind.area),
   'number-input': (c) => WireTextField(c, kind: TextFieldKind.number),
   'date-input': (c) => WireTextField(c, kind: TextFieldKind.date),
-  'checkbox': _checkbox,
-  'select-input': _select,
+  'checkbox': checkboxBuilder,
+  'select-input': selectBuilder,
   'submit-button': _submitButton,
   'button': _button,
   'text': (c) => Text(c.text('string') ?? ''),
@@ -42,10 +44,28 @@ final Map<String, NodeBuilder> standardBuilders = {
   'menu-separator': (c) => const Divider(height: 1),
   'dialog': _dialog,
   'alert': _alert,
-  'collection': _collection,
+  'collection': collectionBuilder,
   'link': linkBuilder,
   'file-chooser': fileChooserBuilder,
-  'placeholder': (c) => UnknownNode(c.node.nodeClass),
+  'heading': _heading,
+  'separator': _separator,
+  'progress': _progress,
+  'scroll': _scroll,
+  'item-list': _itemList,
+  'toolbar': _toolbar,
+  'split': splitBuilder,
+  'slider': sliderBuilder,
+  'switch': switchBuilder,
+  'radio-group': radioGroupBuilder,
+  'popover': _popover,
+  'option': optionBuilder,
+  'listbox': listboxBuilder,
+  'tree': treeBuilder,
+  'tree-item': treeItemBuilder,
+  'combobox': comboboxBuilder,
+  'placeholder': (c) =>
+      UnknownNode(c.node.nodeClass, text: c.text('alt') ?? c.text('label')),
+  'nothing': (c) => const SizedBox.shrink(),
 };
 
 const _gap = 8.0;
@@ -56,13 +76,6 @@ Widget _column(NodeContext c) => Column(
   spacing: _gap,
   children: c.children(),
 );
-
-/// A pair written as a two-element list or a cons.
-(Object?, Object?) _pair(Object? v) => switch (v) {
-  [final a, final b] => (a, b),
-  Cons(:final car, :final cdr) => (car, cdr),
-  _ => (v, v),
-};
 
 bool _overlay(NodeContext c, WireNode n) {
   final name = c.widgetNameOf(n);
@@ -78,6 +91,9 @@ Widget _window(NodeContext c) {
       overlays.add(Positioned.fill(child: c.childOf(n)));
     } else if (c.widgetNameOf(n) == 'menu-bar') {
       menus.add(c.childOf(n));
+    } else if (c.widgetNameOf(n) == 'menu') {
+      // A context menu: shown at the nodes that name it.
+      continue;
     } else {
       body.add(c.childOf(n));
     }
@@ -121,7 +137,7 @@ Widget _window(NodeContext c) {
 
 Widget _stack(NodeContext c) {
   final direction = c.keyword('direction');
-  final gap = c.number('gap')?.toDouble() ?? _gap;
+  final gap = gapOf(c);
   if (direction == 'horizontal' || direction == 'row') {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -141,14 +157,15 @@ Widget _stack(NodeContext c) {
 Widget _grid(NodeContext c) {
   final columns = (c.number('columns')?.toInt() ?? 2).clamp(1, 12);
   final cells = c.children();
+  final gap = gapOf(c);
   return Column(
     mainAxisSize: MainAxisSize.min,
-    spacing: _gap,
+    spacing: gap,
     children: [
       for (var i = 0; i < cells.length; i += columns)
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: _gap,
+          spacing: gap,
           children: [
             for (var j = i; j < i + columns; j++)
               Expanded(
@@ -231,7 +248,7 @@ Widget _tabs(NodeContext c) {
   var index = 0;
   final chips = <Widget>[];
   for (var i = 0; i < list.length; i++) {
-    final (key, label) = _pair(list[i]);
+    final (key, label) = pairOf(list[i]);
     final selected = wireEquals(key, active);
     if (selected) index = i;
     chips.add(
@@ -244,14 +261,20 @@ Widget _tabs(NodeContext c) {
       ),
     );
   }
-  final panes = c.children();
+  // The run sends the active pane, or all: the pane of a tab has its key.
+  final panes = c.node.children;
+  final pane =
+      panes
+          .where((n) => active != null && wireEquals(n.key, active))
+          .firstOrNull ??
+      (panes.length == 1 ? panes.first : panes.elementAtOrNull(index));
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisSize: MainAxisSize.min,
     spacing: _gap,
     children: [
       Wrap(spacing: _gap, children: chips),
-      if (index < panes.length) panes[index],
+      if (pane != null) c.childOf(pane),
     ],
   );
 }
@@ -283,11 +306,11 @@ Widget _kvList(NodeContext c) {
             Padding(
               padding: const EdgeInsets.only(right: 16, bottom: 4),
               child: Text(
-                display(_pair(p).$1),
+                display(pairOf(p).$1),
                 style: c.theme.textTheme.labelLarge,
               ),
             ),
-            Text(display(_pair(p).$2)),
+            Text(display(pairOf(p).$2)),
           ],
         ),
     ],
@@ -312,15 +335,31 @@ Widget _badge(NodeContext c) {
   );
 }
 
+/// A member of a plist, or null.
+Object? _member(Object? plist, String name) {
+  if (plist is! List) return null;
+  for (var i = 0; i + 1 < plist.length; i += 2) {
+    if (plist[i] case Kw(name: final n) when n == name) return plist[i + 1];
+  }
+  return null;
+}
+
 Widget _table(NodeContext c) {
   final columns = c.prop('columns');
   final rows = c.prop('rows');
   final names = <String>[];
   final labels = <String>[];
+  final sortable = <bool>[];
+  final numeric = <bool>[];
   for (final col in columns is List ? columns : const []) {
-    final (name, label) = _pair(col);
-    names.add(display(name));
-    labels.add(display(label));
+    final header = _member(col, 'header');
+    names.add(display(_member(col, 'name') ?? header));
+    labels.add(display(header));
+    sortable.add(_member(col, 'sortable') != null);
+    final align = _member(col, 'align');
+    numeric.add(
+      align != null && const {'right', 'end'}.contains(display(align)),
+    );
   }
   if (names.isEmpty) return const SizedBox.shrink();
   final sort = c.text('sort');
@@ -332,6 +371,7 @@ Widget _table(NodeContext c) {
   final canActivate =
       c.handles('activate') && c.store.usable(c.node, 'activate');
   final page = c.number('page')?.toInt();
+  final pages = c.number('page-count')?.toInt();
   final list = rows is List ? rows : const [];
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -349,7 +389,8 @@ Widget _table(NodeContext c) {
             for (var i = 0; i < names.length; i++)
               DataColumn(
                 label: Text(labels[i]),
-                onSort: canSort
+                numeric: numeric[i],
+                onSort: canSort && sortable[i]
                     ? (_, _) => c.fire('sort', [
                         sortIndex == i && !descending
                             ? '-${names[i]}'
@@ -359,24 +400,26 @@ Widget _table(NodeContext c) {
               ),
           ],
           rows: [
-            for (var r = 0; r < list.length; r++)
-              DataRow(
-                onSelectChanged: canActivate
-                    ? (_) => c.fire('activate', [r])
-                    : null,
-                cells: [
-                  for (var i = 0; i < names.length; i++)
-                    DataCell(
-                      Text(switch (list[r]) {
-                        final List row when i < row.length => display(row[i]),
-                        _ => '',
-                      }),
-                    ),
-                ],
-              ),
+            // A row is its index among all rows, then its cells.
+            for (final row in list.whereType<List<Object?>>())
+              if (row.isNotEmpty)
+                DataRow(
+                  onSelectChanged: canActivate
+                      ? (_) => c.fire('activate', [row.first])
+                      : null,
+                  cells: [
+                    for (var i = 1; i <= names.length; i++)
+                      DataCell(Text(display(row.elementAtOrNull(i)))),
+                  ],
+                ),
           ],
         ),
       ),
+      if (list.isEmpty && c.flag('empty'))
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Text(c.text('empty')!),
+        ),
       if (page != null)
         Row(
           mainAxisSize: MainAxisSize.min,
@@ -386,63 +429,16 @@ Widget _table(NodeContext c) {
               tooltip: 'Previous page',
               onPressed: page > 1 ? c.firing('page', [page - 1]) : null,
             ),
-            Text('Page $page'),
+            Text(pages == null ? 'Page $page' : 'Page $page of $pages'),
             IconButton(
               icon: const Icon(Icons.chevron_right),
               tooltip: 'Next page',
-              onPressed: c.firing('page', [page + 1]),
+              onPressed: pages != null && page >= pages
+                  ? null
+                  : c.firing('page', [page + 1]),
             ),
           ],
         ),
-    ],
-  );
-}
-
-Widget _checkbox(NodeContext c) {
-  final checked = c.prop('checked');
-  final mixed = checked is Kw && checked.name == 'mixed';
-  final usable = c.handles('change') && c.store.usable(c.node, 'change');
-  return MergeSemantics(
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Checkbox(
-          tristate: mixed,
-          value: mixed ? null : checked != null,
-          onChanged: usable
-              ? (v) => c.fire('change', [v == true ? true : null])
-              : null,
-        ),
-        if (c.flag('label')) Text(c.text('label')!),
-      ],
-    ),
-  );
-}
-
-Widget _select(NodeContext c) {
-  final options = c.prop('options');
-  final value = c.text('value');
-  final items = <DropdownMenuItem<String>>[];
-  for (final o in options is List ? options : const []) {
-    final (v, label) = _pair(o);
-    items.add(DropdownMenuItem(value: display(v), child: Text(display(label))));
-  }
-  final known = items.any((i) => i.value == value);
-  final usable = c.handles('change') && c.store.usable(c.node, 'change');
-  return Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: _gap,
-    children: [
-      if (c.flag('label')) Text(c.text('label')!),
-      DropdownButton<String>(
-        value: known ? value : null,
-        items: items,
-        onChanged: usable
-            ? (v) {
-                if (v != null) c.fire('change', [v]);
-              }
-            : null,
-      ),
     ],
   );
 }
@@ -505,22 +501,31 @@ Widget _menu(NodeContext c) => SubmenuButton(
 
 Widget _menuItem(NodeContext c) => MenuItemButton(
   onPressed: c.firing('click'),
-  leadingIcon: c.flag('checked') ? const Icon(Icons.check, size: 16) : null,
+  leadingIcon: switch ((c.keyword('kind'), c.flag('checked'))) {
+    ('radio', true) => const Icon(Icons.radio_button_checked, size: 16),
+    ('radio', false) => const Icon(Icons.radio_button_unchecked, size: 16),
+    ('check', false) => const Icon(Icons.check_box_outline_blank, size: 16),
+    (_, true) => const Icon(Icons.check, size: 16),
+    _ => null,
+  },
   trailingIcon: c.flag('shortcut') ? Text(c.text('shortcut')!) : null,
   child: Text(c.text('label') ?? ''),
 );
 
 Widget _dialog(NodeContext c) {
-  final close = c.firing('close');
-  final dismissAny = c.keyword('dismiss') == 'any';
+  final dismiss = c.keyword('dismiss');
+  final close = dismiss == 'none' ? null : c.firing('close');
+  // Modal unless the run says NIL.
+  final modal = c.flag('modal') || !c.node.props.containsKey('modal');
   return Stack(
     children: [
-      ModalBarrier(
-        color: Colors.black45,
-        dismissible: dismissAny && close != null,
-        onDismiss: close,
-        semanticsLabel: 'Dismiss',
-      ),
+      if (modal)
+        ModalBarrier(
+          color: Colors.black45,
+          dismissible: dismiss == 'any' && close != null,
+          onDismiss: close,
+          semanticsLabel: 'Dismiss',
+        ),
       Center(
         child: CallbackShortcuts(
           bindings: {const SingleActivator(LogicalKeyboardKey.escape): ?close},
@@ -570,28 +575,25 @@ Widget _dialog(NodeContext c) {
 
 Widget _alert(NodeContext c) {
   final buttons = c.prop('buttons');
-  final usable = c.handles('close') && c.store.usable(c.node, 'close');
   final actions = <Widget>[];
   if (buttons is List && buttons.isNotEmpty) {
+    // Each button has a handler in the run. The event names the button; it
+    // is `button` for all of them, so no `on-button` prop stands for it.
+    final usable = c.store.usable(c.node, 'button');
     for (final b in buttons) {
-      final (label, value) = switch (b) {
-        [final l, final v] => (l, v),
-        Cons(:final car, :final cdr) => (car, cdr),
-        _ => (b, b),
-      };
+      final label = display(pairOf(b).$1);
       actions.add(
         TextButton(
-          onPressed: usable ? () => c.fire('close', [value]) : null,
-          child: Text(display(label)),
+          onPressed: usable
+              ? () => c.store.fire(c.node, 'button', [label])
+              : null,
+          child: Text(label),
         ),
       );
     }
   } else {
     actions.add(
-      TextButton(
-        onPressed: usable ? () => c.fire('close') : null,
-        child: const Text('OK'),
-      ),
+      TextButton(onPressed: c.firing('close'), child: const Text('OK')),
     );
   }
   return Stack(
@@ -599,6 +601,12 @@ Widget _alert(NodeContext c) {
       const ModalBarrier(color: Colors.black45, dismissible: false),
       Center(
         child: AlertDialog(
+          icon: switch (c.keyword('kind')) {
+            'question' => const Icon(Icons.help_outline),
+            'warning' => const Icon(Icons.warning_amber),
+            'error' => const Icon(Icons.error_outline),
+            _ => const Icon(Icons.info_outline),
+          },
           title: c.flag('title') ? Text(c.text('title')!) : null,
           content: Text(c.text('text') ?? ''),
           actions: actions,
@@ -608,66 +616,139 @@ Widget _alert(NodeContext c) {
   );
 }
 
-Widget _collection(NodeContext c) => _Collection(c);
-
-/// A lazy list: `total` rows, of which the run sent the children at
-/// `offset` and on. A row outside that window is a placeholder, and asking
-/// for one fires `range`.
-class _Collection extends StatefulWidget {
-  const _Collection(this.c);
-  final NodeContext c;
-  @override
-  State<_Collection> createState() => _CollectionState();
+Widget _heading(NodeContext c) {
+  final level = (c.number('level')?.toInt() ?? 1).clamp(1, 6);
+  final text = c.theme.textTheme;
+  return Semantics(
+    header: true,
+    headingLevel: level,
+    child: Text(
+      c.text('text') ?? '',
+      style: switch (level) {
+        1 => text.headlineLarge,
+        2 => text.headlineMedium,
+        3 => text.headlineSmall,
+        4 => text.titleLarge,
+        5 => text.titleMedium,
+        _ => text.titleSmall,
+      },
+    ),
+  );
 }
 
-class _CollectionState extends State<_Collection> {
-  (int, int)? _asked;
-  int? _first;
-  int _last = 0;
+Widget _separator(NodeContext c) => c.keyword('orientation') == 'vertical'
+    ? const SizedBox(height: 24, child: VerticalDivider(width: 16))
+    : const Divider(height: 16);
 
-  /// A row the view lacks was built: after this frame, one `range` asks
-  /// for every such row of the frame.
-  void _ask(int index) {
-    if (!widget.c.handles('range')) return;
-    if (_first == null) {
-      _first = _last = index;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final range = (_first!, _last - _first! + 1);
-        _first = null;
-        if (!mounted || range == _asked) return;
-        _asked = range;
-        widget.c.fire('range', [range.$1, range.$2]);
-      });
-    } else {
-      if (index < _first!) _first = index;
-      if (index > _last) _last = index;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.c;
-    final children = c.node.children;
-    final offset = c.number('offset')?.toInt() ?? 0;
-    final total = c.number('total')?.toInt() ?? (offset + children.length);
-    final horizontal = c.keyword('direction') == 'horizontal';
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: horizontal ? 120 : 400),
-      child: ListView.builder(
-        shrinkWrap: true,
-        scrollDirection: horizontal ? Axis.horizontal : Axis.vertical,
-        itemCount: total,
-        itemBuilder: (context, index) {
-          final i = index - offset;
-          if (i >= 0 && i < children.length) return c.childOf(children[i]);
-          _ask(index);
-          return const SizedBox(
-            height: 32,
-            width: 32,
-            child: Center(child: Text('…')),
-          );
-        },
+Widget _progress(NodeContext c) {
+  final value = c.number('value');
+  final max = c.number('max') ?? 1;
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (c.flag('label')) Text(c.text('label')!),
+      ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: LinearProgressIndicator(
+          // Indeterminate with no value.
+          value: value == null || max <= 0
+              ? null
+              : (value / max).clamp(0, 1).toDouble(),
+          minHeight: 6,
+          semanticsLabel: c.text('label'),
+        ),
       ),
+    ],
+  );
+}
+
+Widget _scroll(NodeContext c) {
+  final direction = c.keyword('direction');
+  Widget body = _column(c);
+  if (direction == 'horizontal' || direction == 'both') {
+    body = SingleChildScrollView(scrollDirection: Axis.horizontal, child: body);
+  }
+  if (direction != 'horizontal') {
+    body = ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 300),
+      child: SingleChildScrollView(primary: false, child: body),
     );
   }
+  return Semantics(label: c.text('label'), container: true, child: body);
+}
+
+Widget _itemList(NodeContext c) {
+  final ordered = c.flag('ordered');
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    spacing: 4,
+    children: [
+      for (final (i, child) in c.children().indexed)
+        Row(
+          key: child.key,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          spacing: _gap,
+          children: [
+            Text(ordered ? '${i + 1}.' : '•'),
+            Flexible(child: child),
+          ],
+        ),
+    ],
+  );
+}
+
+Widget _toolbar(NodeContext c) => Semantics(
+  label: c.text('label'),
+  container: true,
+  explicitChildNodes: true,
+  child: Material(
+    color: c.theme.colorScheme.surfaceContainer,
+    child: Padding(
+      padding: const EdgeInsets.all(4),
+      child: Wrap(
+        direction: c.keyword('orientation') == 'vertical'
+            ? Axis.vertical
+            : Axis.horizontal,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: _gap,
+        runSpacing: 4,
+        children: c.children(),
+      ),
+    ),
+  ),
+);
+
+/// Shown where it is in the tree, not over its anchor. It takes no focus and
+/// holds nothing back; the run removes it.
+Widget _popover(NodeContext c) {
+  final dismiss = c.keyword('dismiss') ?? 'any';
+  final close = dismiss == 'none' ? null : c.firing('close');
+  return TapRegion(
+    onTapOutside: dismiss == 'any' && close != null ? (_) => close() : null,
+    child: CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): ?close},
+      child: Card(
+        elevation: 6,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Flexible(child: _column(c)),
+              if (close != null)
+                IconButton(
+                  icon: const Icon(Icons.close, size: 16),
+                  tooltip: 'Close',
+                  onPressed: close,
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }

@@ -6,6 +6,7 @@ library;
 export 'src/admission.dart';
 export 'src/channel.dart';
 export 'src/conformance.dart';
+export 'src/conformance_server.dart';
 export 'src/messages.dart';
 export 'src/values.dart';
 export 'src/view.dart';
