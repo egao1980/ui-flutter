@@ -1,6 +1,6 @@
-# Copied from egao1980/ui-wire 0.1.0, tests/conformance/, commit d0b96be804ea2f08714115a05d711366d556a08d.
+# Copied from egao1980/ui-wire 0.3.0, tests/conformance/, commit 75cfe1567f50369fd26d8bbe358a933cade928de.
 # sha256  path (LF line ends). The Lisp side holds these against the installed ui-wire.
-c7ea9308e22859969dba418e0c0923a96732eb611461a240aced9b5983bd1624  protocol.json
+66956efc13a929c6796e2fbce717f44f27c3816862168dfb67fcbf003eae1330  protocol.json
 c9ba8a19f431d186a11862f54a77611817e81a46890f92863ee09c8f8c4adec6  view/away-outbox.json
 b3191f15c5b4e72f0a02bbe681711ad54901555740b45fb157f481b85c8c8fe5  view/connecting-drop.json
 abe00a2a73a7cc40fb4a98e02953ddb7cc3fd17d46317708491fb1c89f3c0614  view/end.json

@@ -151,6 +151,7 @@ void main() {
       'type': 'hello',
       'versions': [1],
       'class': 'full',
+      'minor': 1,
     });
     expect(view.link, WireLink.connecting);
     expect(view.refusal, isNull);
