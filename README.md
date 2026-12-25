@@ -9,9 +9,71 @@ Contract: [ui.md, the Flutter view end](https://github.com/egao1980/cl-stack/blo
 | Part | Language | Holds | State |
 |------|----------|-------|-------|
 | `packages/ui_wire` | Dart, no Flutter | wire values and messages, channels, the view end, the conformance player | see its README |
-| `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the ui-protocol 0.7.0 vocabulary, provisional until sessions recorded in Lisp replace the hand-written ones; see its README |
-| `app/` | Dart, Flutter | the shell: Windows desktop and web first | builds for both; connects to a stand-in server only, until `ui-wire/ws` exists |
-| `ui-flutter` (ASDF) | Lisp | launching the shell, golden sessions, the conformance harness for the Dart end | a skeleton |
+| `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the node classes ui-protocol 0.9.2's gallery uses, checked against sessions recorded in Lisp; see its README |
+| `app/` | Dart, Flutter | the shell: Windows desktop and web first | builds for both; connects to a run over a WebSocket; see its README |
+| `ui-flutter` (ASDF) | Lisp | launching the shell, golden sessions, the conformance harness for the Dart end | see below |
+
+## The Lisp side
+
+`(asdf:load-system "ui-flutter")`. Every condition is a `ui-flutter:ui-flutter-error`.
+
+### Golden sessions
+
+A golden session is a program of ui-protocol's gallery run with its script, with every message between the run and a view written down as a script of ui-wire's conformance suite. There are ten, in `packages/ui_wire/test/golden/`. `ui_wire` plays them against its view, `ui_flutter` against a mounted `UiView`, and the Lisp suite holds `catalog.json` against them.
+
+The files are generated. After a change of ui-protocol or ui-wire, write them again and look at the diff:
+
+```lisp
+(ui-flutter:write-golden-sessions)               ; all ten, into packages/ui_wire/test/golden/
+(ui-flutter:record-golden-session :counter)      ; one, as a JSON tree
+```
+
+### The conformance harness
+
+`dart run ui_wire:conformance_harness` is the Dart view end as a process, so ui-wire's player in Lisp can test it:
+
+```lisp
+(ui-flutter:with-harness-process (process)
+  (ui-wire.conformance:run-conformance-script
+   script :harness (ui-flutter:make-dart-harness process :setup setup)))
+```
+
+`setup` is the script's `setup` member; without it the view is a plain one. One process serves any number of harnesses, one after the other. Only one thread at a time may receive from its channels or wait for an answer.
+
+`dart` is looked for under `ui-flutter:*flutter-root*` (initially `FLUTTER_ROOT`), then on `PATH`.
+
+The two sides exchange JSON objects, one per line, in UTF-8. Each has exactly one of the members `wire` and `ctl`:
+
+| Line | From | Meaning |
+|------|------|---------|
+| `{"ctl":{"event":"ready","protocol":1}}` | Dart | the first line of the protocol; what comes before it is ignored |
+| `{"ctl":{"id":N,"op":OP,…}}` | Lisp | a request: `make` (`setup`), `connect`, `break` (`channel`), `do` (`step`), `settle`, `state`, `close` |
+| `{"ctl":{"id":N,"ok":true,…}}` | Dart | its answer, after everything the request caused; `connect` adds `channel`, `state` adds `state` |
+| `{"ctl":{"id":N,"ok":false,"error":TEXT}}` | Dart | the request failed; the process serves on |
+| `{"wire":TEXT,"channel":K}` | both | a wire message on channel K, as a string |
+| `{"ctl":{"event":"closed","channel":K}}` | Dart | the view closed channel K |
+| `{"ctl":{"event":"error","error":TEXT}}` | Dart | a line it does not know; the process ends with code 2 |
+
+The process ends with code 0 when its standard input does.
+
+### Launching the shell
+
+```lisp
+(defvar *shell* (ui-flutter:launch-shell "ws://127.0.0.1:7000/ws" :principal "Ada" :token token))
+(ui-flutter:shell-alive-p *shell*)
+(ui-flutter:stop-shell *shell*)
+```
+
+It starts `*shell-executable*`, or the Windows shell built in `app/` (`flutter build windows`). The token is written to the shell's standard input and is kept nowhere: not in the command, the URL, the `shell` object or a condition. A token with a line end is refused. So is a URL with a query, a fragment or user info, where a credential could end up by mistake.
+
+### Tests
+
+`(asdf:test-system "ui-flutter")`. With `FLUTTER_ROOT` set (or `dart` and `flutter` on `PATH`) it also runs the Dart harness and the suites of both packages; without them those tests are skipped. The packages must have been fetched once, since `pub get` runs offline.
+
+### Not built
+
+- `serve-shell`, `launch-shell :target :web` (signals `shell-target-not-built`) and serving the web build's static files.
+- Android.
 
 ## License
 
