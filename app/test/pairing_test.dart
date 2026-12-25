@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -72,6 +71,14 @@ void main() {
         clean: page('http://h/'),
       ), reason: fragment);
     }
+    // Other shapes nobody writes: not used, and not left there either.
+    for (final fragment in ['/pairing=X', 'a&pairing=X', 'Pairing=X']) {
+      expect(pairingIn(page('http://h/#$fragment')), (
+        code: null,
+        clean: page('http://h/'),
+      ), reason: fragment);
+    }
+    expect(pairingIn(page('http://h/#pairing=X&a=1'))!.code, 'X');
     for (final other in ['http://h/', 'http://h/#/', 'http://h/?pairing=x']) {
       expect(pairingIn(page(other)), isNull, reason: other);
     }
@@ -79,6 +86,10 @@ void main() {
 
   test('a command line takes no code', () {
     expect(() => parseArgs(['--pairing=$code']), throwsArgumentError);
+    expect(
+      () => parseArgs(['--url=ws://h/ws#pairing=$code']),
+      throwsArgumentError,
+    );
   });
 
   testWidgets('a typed code pairs, and the shell returns with the credential', (
@@ -216,31 +227,142 @@ void main() {
     expect(find.text('Live'), findsOneWidget);
   });
 
-  testWidgets('a code that comes later is used when no view is attached', (
+  testWidgets('a code that comes later waits in its field for Connect', (
     tester,
   ) async {
     final run = FakeRun();
     final later = StreamController<String>();
     addTearDown(later.close);
     await start(tester, run, pairings: later.stream);
+    await tester.enterText(find.byKey(const ValueKey('url')), 'ws://other/ws');
     later.add(code);
     await settle(tester);
+    expect(run.ends, isEmpty, reason: 'an address spends nothing by itself');
+    expect(codeText(tester), code);
+    await tester.tap(find.text('Connect'));
+    await settle(tester);
+    expect(run.uris.last, Uri.parse('ws://h/ws'), reason: 'its own run');
     expect(run.next()['pairing'], code);
     run.send(paired);
     run.send(tree(1));
     await settle(tester);
-    // Attached: a second one is not used.
+    // Attached: it is not used.
     later.add('AAAA-BBBB');
     await settle(tester);
-    expect(run.ends.length, 1);
     expect(find.text('Live'), findsOneWidget);
-    // Ended: the next one is.
+    // Ended: the connect screen, with the next one.
     run.send({'type': 'link', 'link': 'detached', 'reason': 'expired'});
     await settle(tester);
     expect(find.text('Credential expired'), findsOneWidget);
     later.add('CCCC-DDDD');
     await settle(tester);
-    expect(run.ends.length, 2);
-    expect(jsonEncode(run.next()), contains('CCCC-DDDD'));
+    expect(codeText(tester), 'CCCC-DDDD');
+    expect(run.ends.length, 1);
+  });
+
+  testWidgets('a code that comes while the shell dials is not lost', (
+    tester,
+  ) async {
+    final dialled = Completer<void>();
+    final run = FakeRun()..hold = dialled.future;
+    final later = StreamController<String>();
+    addTearDown(later.close);
+    await start(tester, run, pairings: later.stream);
+    await typeCode(tester);
+    later.add('AAAA-BBBB');
+    await settle(tester);
+    dialled.complete();
+    await settle(tester);
+    expect(run.next()['pairing'], code);
+    run.send({'type': 'refused', 'reason': 'pairing', 'text': 'no'});
+    await settle(tester);
+    expect(codeText(tester), 'AAAA-BBBB');
+  });
+
+  testWidgets('a code that comes to a shell that is away is not lost', (
+    tester,
+  ) async {
+    final run = FakeRun();
+    final later = StreamController<String>();
+    addTearDown(later.close);
+    await start(tester, run, pairings: later.stream);
+    await typeCode(tester);
+    run.send(paired);
+    run.send(tree(1));
+    await settle(tester);
+    run.ends.last.close();
+    await settle(tester);
+    later.add('AAAA-BBBB');
+    await settle(tester);
+    // The run is another one by now and does not know the device.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    run.send({'type': 'refused', 'reason': 'token', 'text': 'token: no'});
+    await settle(tester);
+    expect(find.textContaining('does not know this device'), findsOneWidget);
+    expect(codeText(tester), 'AAAA-BBBB');
+  });
+
+  testWidgets('a return refused as expired drops the credential', (
+    tester,
+  ) async {
+    final run = FakeRun();
+    await start(tester, run);
+    await typeCode(tester);
+    run.send(paired);
+    await settle(tester);
+    run.ends.last.close();
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    run.send({'type': 'refused', 'reason': 'expired', 'text': 'x'});
+    await settle(tester);
+    expect(find.textContaining('Credential expired.'), findsOneWidget);
+    await tester.tap(find.text('Connect'));
+    await settle(tester);
+    expect(run.next().containsKey('token'), isFalse);
+  });
+
+  testWidgets('Connect pressed twice dials once', (tester) async {
+    final run = FakeRun();
+    await start(tester, run);
+    await tester.enterText(codeField, code);
+    await tester.tap(find.text('Connect'));
+    await tester.idle();
+    await tester.tap(find.text('Connect'), warnIfMissed: false);
+    await settle(tester);
+    expect(run.ends.length, 1);
+  });
+
+  testWidgets('a channel that is closed at once: the code may be spent', (
+    tester,
+  ) async {
+    final run = FakeRun()..dead = true;
+    await start(tester, run);
+    await typeCode(tester);
+    await settle(tester);
+    expect(find.textContaining('may be spent'), findsOneWidget);
+    expect(find.text('Connect'), findsOneWidget);
+  });
+
+  testWidgets('a return on a channel that is closed at once is tried again', (
+    tester,
+  ) async {
+    final run = FakeRun();
+    await start(tester, run);
+    await typeCode(tester);
+    run.send(paired);
+    run.send(tree(1));
+    await settle(tester);
+    run.dead = true;
+    run.ends.last.close();
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    run.dead = false;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(run.ends.length, 3);
+    expect(run.next()['token'], credential);
   });
 }

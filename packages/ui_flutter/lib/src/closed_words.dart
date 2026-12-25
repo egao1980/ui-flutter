@@ -11,13 +11,17 @@ ClosedWords closedWords(WireView view) {
   final refusal = view.refusal;
   final reason = refusal == null ? view.detachReason : refusal['reason'];
   return switch (reason) {
-    'pairing' => (
+    'pairing' when refusal != null => (
       title: 'Not paired',
       text: 'The pairing code is not accepted. It may be mistyped, used or too old: ask for a new one.',
     ),
-    'token' when view.askedToPair => (
+    'token' when refusal != null && view.askedToPair => (
       title: 'Not paired',
       text: 'This run takes no pairing codes. Type a token instead.',
+    ),
+    'token' when refusal != null && view.paired => (
+      title: 'Not paired',
+      text: 'The run does not know this device (any more). Pair again with a new code.',
     ),
     'expired' => (
       title: 'Credential expired',

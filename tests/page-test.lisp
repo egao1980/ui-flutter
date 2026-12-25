@@ -265,6 +265,11 @@ credential when it is told something. True when the page says that it was revoke
          (testing "a code that comes to a page that is there"
            (let ((code (wire:issue-pairing-code store "later")))
              (page-js page (format nil "location.hash = 'pairing=~A'" code))
+             progn
+               (ok (page-shows page "Connect to a run") "the code waits on the connect screen")
+               (ok (equal (page-origin page) (page-js page "location.href"))
+                   "and is out of the address before it is used")
+               (ok (tap page "[role=button]" "Connect"))
              (attached-with code)
              (ok (end-credential page store))))))
      :credentials store)))

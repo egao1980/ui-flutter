@@ -177,4 +177,23 @@ void main() {
     expect(jsonEncode(view.state()), isNot(contains(credential)));
     expect(view.toString(), isNot(contains(credential)));
   });
+
+  test('retry before an answer says nothing: the code is out already', () {
+    final view = WireView(pairing: code);
+    final (run, _) = dial(view);
+    view.retry([1]);
+    expect(run.receive(), isNull);
+  });
+
+  test('the reason of a detach is of the last session', () {
+    final view = WireView(token: 't');
+    final (run, _) = dial(view);
+    run.send(jsonEncode(welcome()));
+    run.send(
+      jsonEncode({'type': 'link', 'link': 'detached', 'reason': 'revoked'}),
+    );
+    view.pump();
+    dial(view);
+    expect(view.detachReason, isNull);
+  });
 }

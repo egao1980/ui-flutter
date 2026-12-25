@@ -40,14 +40,20 @@ LaunchConfig launchConfig(List<String> args) => impl.launchConfig(args);
 Stream<String>? launchPairings() => impl.launchPairings();
 
 /// What the fragment `#pairing=CODE` of [page] holds, and the address
-/// without it; null when it has none. `code` is null when it cannot be read:
-/// it has to leave the address all the same.
+/// without it; null when it says nothing of a pairing. `code` is null when
+/// the fragment has another shape or cannot be read: it has to leave the
+/// address all the same.
 ({String? code, Uri clean})? pairingIn(Uri page) {
   const key = 'pairing=';
-  if (!page.fragment.startsWith(key)) return null;
+  final fragment = page.fragment;
+  if (!fragment.toLowerCase().contains('pairing')) return null;
   String? code;
   try {
-    code = Uri.decodeComponent(page.fragment.substring(key.length));
+    if (fragment.startsWith(key)) {
+      code = Uri.decodeComponent(
+        fragment.substring(key.length).split('&').first,
+      );
+    }
   } on ArgumentError {
     code = null; // no escape
   } on FormatException {
@@ -91,9 +97,10 @@ LaunchConfig parseArgs(List<String> args, {String? Function()? readLine}) {
       );
     }
   }
-  if (url != null && Uri.parse(url).hasQuery) {
+  final uri = url == null ? null : Uri.parse(url);
+  if (uri != null && (uri.hasQuery || uri.hasFragment)) {
     throw ArgumentError(
-      'the wire URL takes no query: a token is not given in the URL',
+      'the wire URL takes no query and no fragment: a token or a code is not given in the URL',
     );
   }
   return LaunchConfig(

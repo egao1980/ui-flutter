@@ -8,11 +8,19 @@ class FakeRun {
   final List<Uri> uris = [];
   bool refuse = false;
 
+  /// The channel is closed by the time the shell has it.
+  bool dead = false;
+
+  /// What a dial waits for.
+  Future<void>? hold;
+
   Future<WireChannel> connect(Uri uri) async {
+    await hold;
     if (refuse) throw StateError('no listener');
     final (ours, theirs) = MemoryChannel.pair();
     ends.add(ours);
     uris.add(uri);
+    if (dead) theirs.close();
     return theirs;
   }
 

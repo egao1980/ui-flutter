@@ -133,20 +133,19 @@ class _ShellHomeState extends State<ShellHome> {
     _store = null;
   }
 
-  /// A code from the page's address: for a shell that shows no view.
+  /// A code from the address of a page that is there already: it waits in its
+  /// field for Connect, since any page can change the address of a tab it
+  /// opened. A shell that is connected does not take it.
   void _pairingCame(String code) {
-    final store = _store;
-    if (_connecting ||
-        (store != null && store.view.link != WireLink.detached)) {
-      return;
-    }
-    _disconnect();
+    final link = _store?.view.link;
+    if (link == WireLink.connected) return;
+    if (link == WireLink.detached) _disconnect();
+    _url.text = widget.config.url ?? _url.text;
     _pairingField.text = code;
-    _connect();
   }
 
   Future<void> _connect() async {
-    if (_connecting) return;
+    if (_connecting || _store != null) return;
     final Uri uri;
     try {
       uri = Uri.parse(_url.text.trim());
@@ -163,7 +162,8 @@ class _ShellHomeState extends State<ShellHome> {
       );
       return;
     }
-    final code = _pairingField.text.trim();
+    final typed = _pairingField.text;
+    final code = typed.trim();
     if (_tokenField.text.isNotEmpty) _token = _tokenField.text;
     if (code.isNotEmpty) _token = null;
     _tokenField.clear();
@@ -198,7 +198,8 @@ class _ShellHomeState extends State<ShellHome> {
     store.link.addListener(_linkChanged);
     channel.onActivity = store.pump;
     view.connect(channel);
-    _pairingField.clear();
+    // Another one may have come while this one was on its way.
+    if (_pairingField.text == typed) _pairingField.clear();
     setState(() {
       _notPaired = false;
       _uri = uri;
@@ -207,6 +208,8 @@ class _ShellHomeState extends State<ShellHome> {
       _tries = 0;
     });
     store.pump();
+    // Closed before anybody listened.
+    if (identical(store, _store) && view.link == WireLink.away) _linkChanged();
   }
 
   void _linkChanged() {
@@ -231,6 +234,7 @@ class _ShellHomeState extends State<ShellHome> {
       }
     } else if (view.link == WireLink.connected) {
       _tries = 0;
+      _pairingField.clear();
       if (view.askedToPair && view.token == null && !_notPaired) {
         setState(() => _notPaired = true);
       }
@@ -262,6 +266,9 @@ class _ShellHomeState extends State<ShellHome> {
         // The same view on a new channel: the wire's return.
         store.view.connect(channel);
         store.pump();
+        if (identical(store, _store) && store.view.link == WireLink.away) {
+          _scheduleReturn();
+        }
       } catch (_) {
         if (!_closed && identical(store, _store)) _scheduleReturn();
       }

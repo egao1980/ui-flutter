@@ -67,6 +67,31 @@ void main() {
     }
   });
 
+  test('a paired device the run does not know', () {
+    final (run, theirs) = MemoryChannel.pair();
+    final view = WireView(pairing: 'c')..connect(theirs);
+    run.send(
+      jsonEncode({
+        'type': 'welcome',
+        'version': [1, 1],
+        'run': 'r1',
+        'view': 1,
+        'class': 'full',
+        'commit': 1,
+        'credential': 't',
+      }),
+    );
+    view.pump();
+    final (run2, theirs2) = MemoryChannel.pair();
+    view.connect(theirs2);
+    run2.send(jsonEncode(refused('token', 'token: x')));
+    view.pump();
+    expect(closedWords(view), (
+      title: 'Not paired',
+      text: 'The run does not know this device (any more). Pair again with a new code.',
+    ));
+  });
+
   test('every other end is told as before', () {
     expect(wordsAfter(refused('token', 'token: not accepted')), (
       title: 'Refused: token',
@@ -80,7 +105,8 @@ void main() {
       }),
       (title: 'Refused: version', text: 'The run speaks: 2, 3'),
     );
-    for (final message in [detached(null), detached('closed')]) {
+    for (final reason in [null, 'closed', 'pairing', 'token']) {
+      final message = detached(reason);
       expect(wordsAfter(message), (
         title: 'Closed',
         text: 'The run closed this view.',

@@ -131,6 +131,10 @@ class WireView {
 
   /// Whether the last `hello` said a pairing code.
   bool get askedToPair => _askedToPair;
+  bool _paired = false;
+
+  /// Whether [token] is a credential that a pairing gave.
+  bool get paired => _paired;
   int? _credentialLife;
 
   /// The seconds the credential of a pairing lives, counted from its
@@ -301,13 +305,15 @@ class WireView {
     _resyncAsked = false;
     _awaitingFrame = false;
     _refusal = null;
+    _detachReason = null;
     _sendHello();
     _notify();
   }
 
   /// After a refusal: says `hello` again with other majors, when the
-  /// channel is still open.
+  /// channel is still open. Before one it does nothing.
   void retry(List<int> versions) {
+    if (_refusal == null) return;
     _versions = List.of(versions);
     final ch = _channel;
     if (ch != null && ch.isOpen) {
@@ -324,7 +330,10 @@ class WireView {
     // The code decides alone, and a view that pairs is a new one.
     final pairs = code != null;
     _askedToPair = pairs;
-    if (pairs) _token = null;
+    if (pairs) {
+      _token = null;
+      _paired = false;
+    }
     _send('hello', {
       'versions': _versions,
       'view': pairs ? null : encodeValue(_viewId),
@@ -455,6 +464,7 @@ class WireView {
     _pairing = null;
     if (_askedToPair) {
       _token = m['credential'] as String?;
+      _paired = _token != null;
       _credentialLife = _token == null ? null : m['expires'] as int?;
     }
     final run = m['run'] as String;

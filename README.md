@@ -112,7 +112,7 @@ An endpoint with a [credential store](https://github.com/egao1980/ui-wire#creden
 ;; => "http://127.0.0.1:PORT/#pairing=K7QX-2M9D"
 ```
 
-- Type the code on the connect screen, or open the pairing URL in a browser. The page takes the code out of its address before it shows anything.
+- Type the code on the connect screen, or open the pairing URL in a browser. The page takes the code out of its address before it shows anything. Opened in a tab where the page is already, the code waits in its field for Connect.
 - The token is kept in memory until you disconnect; it is not stored. When the link drops, the shell returns with it as the same view.
 - A code that is not accepted, and a credential that has expired or was revoked, are said in words, with what to do next.
 - A code that was said when the link broke is not tried again: it may be spent.
