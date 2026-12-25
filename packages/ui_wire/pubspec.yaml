@@ -3,7 +3,7 @@ description: >-
   The view end of ui-wire 1.0, the wire between a ui-protocol run and a view
   outside its image: wire values, messages, channels, the view end and the
   conformance player. Pure Dart, no Flutter.
-version: 0.1.0
+version: 0.2.0
 publish_to: none
 repository: https://github.com/egao1980/ui-flutter
 
