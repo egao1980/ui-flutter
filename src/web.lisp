@@ -167,8 +167,15 @@ that of a failure too."
 files it serves beside the wire."))
 
 (defun served-shell-wire-url (served)
-  "The URL of the wire, ws://HOST:PORT/ws."
-  (ui-wire.ws:wire-listener-url (served-shell-listener served)))
+  "The URL of the wire, ws://HOST:PORT/ws. For a listener on every address of the machine
+(0.0.0.0 or ::) HOST is the loopback address, since nobody can dial the other; the wire is
+opened to it when the listener's HOSTS name it."
+  (let ((url (ui-wire.ws:wire-listener-url (served-shell-listener served))))
+    (loop for (every-address loopback) in '(("ws://0.0.0.0:" "ws://127.0.0.1:")
+                                            ("ws://[::]:" "ws://[::1]:"))
+          when (uiop:string-prefix-p every-address url)
+            return (concatenate 'string loopback (subseq url (length every-address)))
+          finally (return url))))
 
 (defun served-shell-url (served)
   "The URL of the page, http://HOST:PORT/: the wire's with another scheme and no path."

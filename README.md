@@ -89,7 +89,7 @@ Then serve it beside the wire of an endpoint (ui-wire's `wire-endpoint`), on one
   …)                                                   ; stopped on every way out
 ```
 
-The page takes the wire from its own origin and connects at once. `serve-shell` looks for the build in `:build`, else in `ui-flutter:*web-build*`, else in `app/build/web/`. Its other keys (`:host`, `:port`, `:hosts`, `:origins`, `:on-accept`, `:backend`) are those of ui-wire's `make-wire-listener`.
+The page takes the wire from its own origin and connects at once. `serve-shell` looks for the build in `:build`, else in `ui-flutter:*web-build*`, else in `app/build/web/`. Its other keys (`:host`, `:port`, `:hosts`, `:origins`, `:on-accept`, `:backend`) are those of ui-wire's `make-wire-listener`. With `:host "0.0.0.0"` or `"::"` it listens on every address, and the two URLs name the loopback address, which a browser on this machine can open; put `"127.0.0.1"` (or `"::1"`) in `:hosts` too, or the wire refuses that page.
 
 - **The build is checked first.** No `index.html`: `web-build-not-found` (restart `use-value`). A file of the loader, the program or CanvasKit missing, a build made without `--no-web-resources-cdn`, which would ask a CDN, or a `flutter_bootstrap.js` of your own that sets `canvasKitBaseUrl` or names an `http:` or `https:` address: `web-build-not-self-contained` (restart `continue`: serve it anyway). `(ui-flutter:web-build-problems directory)` gives the list. It is a look at the text, not a proof.
 - **Caching.** Every file is `no-cache` with an `ETag`, so a browser asks again and gets a 304; the icons may be kept for a day.
