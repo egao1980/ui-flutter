@@ -2,6 +2,7 @@
 // props of inputs that no gesture test looks at.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_flutter/ui_flutter.dart';
 
@@ -143,6 +144,112 @@ void main() {
       tester.widget<TextField>(find.byType(TextField)).obscureText,
       isTrue,
     );
+  });
+
+  // A textarea has several lines, which Flutter does not obscure.
+  const secret = [
+    'a11y',
+    [
+      {r'$kw': 'secret'},
+      true,
+    ],
+  ];
+  String drawn(WidgetTester tester) => tester
+      .state<EditableTextState>(find.byType(EditableText))
+      .renderEditable
+      .text!
+      .toPlainText();
+
+  testWidgets('a secret textarea shows marks as it is typed', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final rig = await show(tester, [
+      ('textarea', ['label', 'Key', 'on-change', kw('c'), ...secret]),
+    ]);
+    rig.sent();
+    await tester.enterText(find.byType(TextField), 'zan zi\nbar');
+    await tester.pump();
+    expect(drawn(tester), '••••••\n•••');
+    expect(rig.events().single['payload'], ['zan zi\nbar']);
+    final node = tester.getSemantics(find.byType(EditableText));
+    expect(node.toStringDeep(), isNot(contains('zan')));
+    expect(find.text('Key'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('a secret textarea is not copied or cut', (tester) async {
+    final copied = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') copied.add(call.arguments);
+        return null;
+      },
+    );
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    for (final marked in [false, true]) {
+      copied.clear();
+      await show(tester, [
+        ('textarea', ['on-change', kw('c'), if (marked) ...secret]),
+      ]);
+      await tester.enterText(find.byType(TextField), 'zanzibar');
+      await press(LogicalKeyboardKey.keyA);
+      await press(LogicalKeyboardKey.keyC);
+      expect(copied, marked ? isEmpty : hasLength(1), reason: 'copy, $marked');
+      await press(LogicalKeyboardKey.keyX);
+      expect(copied, marked ? isEmpty : hasLength(2), reason: 'cut, $marked');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('a field that becomes secret hides what is typed in it', (
+    tester,
+  ) async {
+    for (final name in ['textarea', 'text-input']) {
+      final rig = await show(tester, [
+        (name, ['on-change', kw('c')]),
+      ]);
+      await tester.enterText(find.byType(TextField), 'zanzibar');
+      await tester.pump();
+      expect(drawn(tester), 'zanzibar', reason: name);
+      await rig.ops([
+        ['set', 2, ...secret],
+      ]);
+      await tester.pump();
+      expect(drawn(tester), '••••••••', reason: name);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  // As ui-protocol 0.14.0 sends it: each node below the mark carries it too.
+  testWidgets('fields two levels below a secret container', (tester) async {
+    for (final name in ['textarea', 'text-input', 'number-input', 'date-input']) {
+      final rig = Rig(tester);
+      await rig.start([
+        ['create', 1, 'ui-protocol:window', []],
+        ['create', 2, 'ui-protocol:stack', secret],
+        ['create', 3, 'ui-protocol:stack', secret],
+        [
+          'create',
+          4,
+          'ui-protocol:$name',
+          ['on-change', kw('c'), ...secret],
+        ],
+        ['insert', 3, 4, 0],
+        ['insert', 2, 3, 0],
+        ['insert', 1, 2, 0],
+        ['insert', 0, 1, 0],
+      ]);
+      await tester.enterText(find.byType(TextField), '1999');
+      await tester.pump();
+      expect(drawn(tester), '••••', reason: name);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('tooltip and busy, on any node', (tester) async {
