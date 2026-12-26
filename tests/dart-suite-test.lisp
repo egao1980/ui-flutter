@@ -80,6 +80,16 @@ code and the output, standard error after standard output."
     (tool-ok "flutter analyze is clean" (flutter "packages/ui_flutter/" "analyze"))
     (tool-ok "flutter test" (flutter "packages/ui_flutter/" "test"))))
 
+(deftest the-shell-in-dart
+  (with-toolchain (dart flutter)
+    (tool-ok "flutter pub get --offline"
+             (flutter "app/" "pub" "get" "--offline" "--enforce-lockfile"))
+    (tool-ok "dart format has nothing to change"
+             (dart "app/" "format" "--output=none" "--set-exit-if-changed"
+                   "lib" "test" "integration_test"))
+    (tool-ok "flutter analyze is clean" (flutter "app/" "analyze"))
+    (tool-ok "flutter test" (flutter "app/" "test"))))
+
 (deftest the-golden-sessions-under-the-widgets
   (with-toolchain (dart flutter)
     (multiple-value-bind (code output)

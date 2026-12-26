@@ -9,10 +9,19 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:ui_flutter_shell/launch.dart';
 import 'package:ui_flutter_shell/main.dart' as shell;
+import 'package:ui_flutter_shell/shell.dart';
+import 'package:ui_wire/ui_wire.dart';
 
 const counterUrl = String.fromEnvironment('UI_WIRE_URL');
 const formUrl = String.fromEnvironment('UI_WIRE_FORM_URL');
+
+/// Two counters that ask for a credential, and the live code of each.
+const pairUrl = String.fromEnvironment('UI_WIRE_PAIR_URL');
+const pairCode = String.fromEnvironment('UI_WIRE_PAIR_CODE');
+const linkUrl = String.fromEnvironment('UI_WIRE_LINK_URL');
+const linkCode = String.fromEnvironment('UI_WIRE_LINK_CODE');
 
 /// Every text on screen, for the message of a failure.
 String onScreen(WidgetTester tester) => [
@@ -125,4 +134,63 @@ void main() {
       await waitFor(tester, find.text('Saved Grace, , NIL, green'));
     });
   }, skip: formUrl.isEmpty ? 'no --dart-define=UI_WIRE_FORM_URL=ws://…' : null);
+
+  final codeField = find.byKey(const ValueKey('pairing'));
+
+  Future<void> connect(WidgetTester tester) async {
+    final button = find.text('Connect');
+    await tester.ensureVisible(button);
+    await tester.pump();
+    await tester.tap(button);
+  }
+
+  /// The paired view is a view like any other: a click and its answer.
+  Future<void> paired(WidgetTester tester) async {
+    await waitFor(tester, find.text('Count: 0'));
+    expect(find.textContaining('gave no credential'), findsNothing);
+    await tester.tap(button('+'));
+    await waitFor(tester, find.text('Count: 1'));
+  }
+
+  group('typed code', () {
+    testWidgets('it pairs, after a hello without one is refused', (
+      tester,
+    ) async {
+      start(pairUrl);
+      await waitFor(tester, find.textContaining('Refused'));
+      await tester.enterText(codeField, pairCode);
+      await connect(tester);
+      await paired(tester);
+    });
+  }, skip: pairUrl.isEmpty ? 'no --dart-define=UI_WIRE_PAIR_URL=ws://…' : null);
+
+  group('the code of a link', () {
+    testWidgets('it waits for Connect', (tester) async {
+      // No option of a desktop shell brings a link, so it is put in here.
+      var dials = 0;
+      await tester.pumpWidget(
+        ShellApp(
+          config: const LaunchConfig(
+            url: linkUrl,
+            pairing: linkCode,
+            connect: true,
+          ),
+          connector: (uri) {
+            dials++;
+            return connectWebSocket(uri);
+          },
+        ),
+      );
+      await waitFor(tester, find.textContaining('Nothing is sent until'));
+      final clock = Stopwatch()..start();
+      while (clock.elapsed < const Duration(seconds: 3)) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(dials, 0, reason: 'nothing is dialled, so nothing is sent');
+      expect(tester.widget<TextField>(codeField).controller!.text, linkCode);
+      await connect(tester);
+      await paired(tester);
+      expect(dials, 1);
+    });
+  }, skip: linkUrl.isEmpty ? 'no --dart-define=UI_WIRE_LINK_URL=ws://…' : null);
 }

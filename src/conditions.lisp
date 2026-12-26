@@ -34,7 +34,7 @@ USE-VALUE: another executable.")
   (:report (lambda (condition stream)
              (format stream (if (eq (shell-not-found-target condition) :web)
                                 "An opener of URLs was not found: ~A.~@[ It did not start: ~A~] Set *URL-OPENER* to the program that opens a URL in the browser."
-                                "There is no shell at ~A.~@[ It did not start: ~A~] Build it (flutter build windows, in app/), or set *SHELL-EXECUTABLE*.")
+                                "There is no shell at ~A.~@[ It did not start: ~A~] Build it (flutter build windows, macos or linux, in app/), or set *SHELL-EXECUTABLE*.")
                      (tool-not-found-name condition)
                      (shell-not-found-cause condition)))))
 

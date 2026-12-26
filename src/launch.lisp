@@ -9,11 +9,24 @@
   "NIL, or the shell LAUNCH-SHELL starts: a pathname, a string, or a list of a program and
 its leading arguments.")
 
+(defun built-shell-pathname (&optional (system (cond ((uiop:os-windows-p) :windows)
+                                                     ((uiop:os-macosx-p) :macos)
+                                                     ((uiop:os-unix-p) :linux))))
+  "Where flutter build --release puts the desktop shell of SYSTEM, :WINDOWS, :MACOS or :LINUX
+(this machine's by default), in app/. NIL for another system. The file need not be there.
+Windows and Linux: the build for x86-64."
+  (let ((relative (case system
+                    (:windows "windows/x64/runner/Release/ui_flutter_shell.exe")
+                    (:macos "macos/Build/Products/Release/ui_flutter_shell.app/Contents/MacOS/ui_flutter_shell")
+                    (:linux "linux/x64/release/bundle/ui_flutter_shell"))))
+    (and relative (system-file (concatenate 'string "app/build/" relative)))))
+
 (defun find-shell ()
-  "The shell to start: *SHELL-EXECUTABLE*, else the Windows shell built in app/, else NIL."
+  "The shell to start: *SHELL-EXECUTABLE*, else this machine's shell built in app/ (its
+BUILT-SHELL-PATHNAME), else NIL."
   (or *shell-executable*
-      (uiop:file-exists-p
-       (system-file "app/build/windows/x64/runner/Release/ui_flutter_shell.exe"))))
+      (let ((built (built-shell-pathname)))
+        (and built (uiop:file-exists-p built)))))
 
 (defvar *url-opener* nil
   "NIL, or the program that opens a URL in the user's browser: a pathname (a file), a string (a
