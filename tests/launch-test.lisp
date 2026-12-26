@@ -251,6 +251,29 @@
                           (list (format nil "--url=~A" *url*) "--connect"))))
           (stopped shell))))))
 
+(deftest where-the-built-shell-is
+  ;; The names of flutter's own build directories, per platform.
+  (flet ((under-the-root (system)
+           (let ((pathname (ufl:built-shell-pathname system)))
+             (and pathname
+                  (uiop:unix-namestring
+                   (uiop:enough-pathname pathname (repo-file "")))))))
+    (ok (equal "app/build/windows/x64/runner/Release/ui_flutter_shell.exe"
+               (under-the-root :windows)))
+    (ok (equal "app/build/macos/Build/Products/Release/ui_flutter_shell.app/Contents/MacOS/ui_flutter_shell"
+               (under-the-root :macos)))
+    (ok (equal "app/build/linux/x64/release/bundle/ui_flutter_shell"
+               (under-the-root :linux)))
+    (ok (null (ufl:built-shell-pathname :android)) "no shell is built there"))
+  (ok (equal (ufl:built-shell-pathname)
+             (ufl:built-shell-pathname (cond ((uiop:os-windows-p) :windows)
+                                             ((uiop:os-macosx-p) :macos)
+                                             (t :linux))))
+      "this machine's by default")
+  (let ((ufl:*shell-executable* nil))
+    (ok (equal (uiop:file-exists-p (ufl:built-shell-pathname)) (ufl:find-shell))
+        "find-shell: the built one when it is there, else nil")))
+
 (deftest a-url-the-shell-does-not-take
   (with-shell-stand-in (command record)
     (dolist (url (list "http://127.0.0.1:7000/ws"

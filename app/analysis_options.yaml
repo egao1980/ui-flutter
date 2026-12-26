@@ -3,4 +3,6 @@ analyzer:
     - build/**
     - web/**
     - windows/**
+    - macos/**
+    - linux/**
 include: package:lints/recommended.yaml
