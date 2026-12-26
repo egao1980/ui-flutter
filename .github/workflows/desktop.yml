@@ -1,0 +1,237 @@
+# The macOS (arm64) and Linux (x86-64) desktop shells: built, tested with the
+# Dart suites and driven against live Lisp runs on the loopback address
+# (tests/live-test.lisp, UI_FLUTTER_LIVE). Started by hand only:
+#
+#   gh workflow run desktop.yml -R egao1980/ui-flutter --ref BRANCH
+#
+# Both jobs run on GitHub's own throw-away machines, never on the self-hosted
+# Mac: the live tests open the shell's window, `flutter build macos` needs a
+# full Xcode, and a sandboxed application keeps a container in the home of the
+# user who runs it. So there is no `route` job here, on purpose.
+#
+# Pinned by commit or digest here; the stack's own setup-lisp calls some
+# actions of its repository by branch.
+#
+# Flutter is fetched from its own release bucket into the job's folder and
+# unpacked only when size and SHA-256 are the ones written here.
+name: Desktop shells
+
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: Which shells
+        type: choice
+        options: [both, macos, linux]
+        default: both
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: desktop-${{ github.ref }}-${{ inputs.os }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  FLUTTER_SUPPRESS_ANALYTICS: "true"
+  DART_SUPPRESS_ANALYTICS: "true"
+  UI_FLUTTER_LIVE: "1"
+
+jobs:
+  linux:
+    if: inputs.os != 'macos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container: ghcr.io/egao1980/cl-repository/ci-base@sha256:d18727be68ded809c08ead9a3b47b991373765f46d93b9d95052526c32f4c2a7 # latest, 2026-12-26
+    env:
+      FLUTTER_URL: https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.4-stable.tar.xz
+      FLUTTER_BYTES: "1523115192"
+      FLUTTER_SHA256: 42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468
+      # No accessibility bus in the container.
+      NO_AT_BRIDGE: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # What `flutter build linux` needs, and a display with a software GL.
+      - name: Distribution packages
+        run: |
+          set -euo pipefail
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev xz-utils file \
+            xvfb libgl1-mesa-dri libegl1 libgles2 libglx-mesa0 fonts-dejavu-core
+
+      - name: Fetch Flutter
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/flutter.tar.xz"
+          curl -fsSL --retry 3 --max-filesize "$FLUTTER_BYTES" -o "$archive" "$FLUTTER_URL"
+          [ "$(stat -c %s "$archive")" = "$FLUTTER_BYTES" ] || { echo "::error::Flutter: another size"; exit 1; }
+          echo "$FLUTTER_SHA256  $archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/sdk"
+          tar -xJf "$archive" -C "$RUNNER_TEMP/sdk" --no-same-owner
+          rm "$archive"
+          {
+            echo "FLUTTER_ROOT=$RUNNER_TEMP/sdk/flutter"
+            echo "PUB_CACHE=$RUNNER_TEMP/pub-cache"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the shell
+        run: &build |
+          set -euo pipefail
+          flutter="$FLUTTER_ROOT/bin/flutter"
+          "$flutter" config --no-analytics > /dev/null
+          "$flutter" --version
+          # The packages at the versions of the lock files, and no others.
+          (cd packages/ui_wire && "$FLUTTER_ROOT/bin/dart" pub get --enforce-lockfile)
+          (cd packages/ui_flutter && "$flutter" pub get --enforce-lockfile)
+          cd app
+          "$flutter" pub get --enforce-lockfile
+          case "$(uname -s)" in Darwin) os=macos ;; *) os=linux ;; esac
+          "$flutter" build "$os" --release
+          git -C .. -c safe.directory='*' status --short
+
+      - uses: egao1980/cl-repository/.github/actions/setup-lisp@30aa5f5f5b35031b9a2e9ae34d028b73f54672ed # main, 2026-12-26
+      - uses: egao1980/cl-repository/.github/actions/ci@30aa5f5f5b35031b9a2e9ae34d028b73f54672ed # main, 2026-12-26
+        with:
+          phase: install
+
+      # Xvfb keeps its screen in a file (-fbdir). The film is that file, taken
+      # ten times a second between the marks the test sets; ffmpeg reads XWD.
+      - name: Start the display and the camera
+        run: |
+          set -euo pipefail
+          film="$RUNNER_TEMP/film"; screen="$RUNNER_TEMP/screen"
+          mkdir -p "$film/frames" "$screen"
+          Xvfb :99 -screen 0 1280x720x24 -nolisten tcp -fbdir "$screen" > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          for _ in $(seq 50); do [ -s "$screen/Xvfb_screen0" ] && break; sleep 0.2; done
+          [ -s "$screen/Xvfb_screen0" ] || { cat "$RUNNER_TEMP/xvfb.log"; exit 1; }
+          cat > "$RUNNER_TEMP/camera.sh" <<'EOF'
+          film="$1"; screen="$2"
+          until [ -e "$film/go" ]; do sleep 0.1; done
+          n=0
+          while [ ! -e "$film/done" ] && [ "$n" -lt 900 ]; do
+            n=$((n + 1))
+            gzip -1 < "$screen" > "$film/frames/$(printf %05d "$n").xwd.gz"
+            date +%s.%N >> "$film/times.txt"
+            sleep 0.07
+          done
+          EOF
+          nohup bash "$RUNNER_TEMP/camera.sh" "$film" "$screen/Xvfb_screen0" > /dev/null 2>&1 &
+          {
+            echo "DISPLAY=:99"
+            echo "UI_FLUTTER_FILM=$film"
+          } >> "$GITHUB_ENV"
+
+      - uses: egao1980/cl-repository/.github/actions/ci@30aa5f5f5b35031b9a2e9ae34d028b73f54672ed # main, 2026-12-26
+        with:
+          phase: test
+
+      - name: Stop the camera
+        if: always() && env.UI_FLUTTER_FILM != ''
+        run: |
+          film="$UI_FLUTTER_FILM"
+          touch "$film/go" "$film/done"; sleep 1
+          frames="$(find "$film/frames" -type f | wc -l)"; echo "$frames frames"
+          [ "$frames" -gt 100 ] || echo "::warning::the camera gave no film"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && env.UI_FLUTTER_FILM != ''
+        with:
+          name: film-linux
+          path: ${{ env.UI_FLUTTER_FILM }}
+          if-no-files-found: ignore
+          retention-days: 7
+
+  macos:
+    if: inputs.os != 'linux'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      FLUTTER_URL: https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_arm64_3.50.4-stable.zip
+      FLUTTER_BYTES: "2148132969"
+      FLUTTER_SHA256: 1a2b7f8d79929ac65234d9e779f88be6f7ef94b1244abd694637c371ed72f8ed
+    steps:
+      # A second lock on the rule at the top of this file.
+      - name: A hosted machine with Xcode
+        env:
+          WHERE: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [ "$WHERE" = github-hosted ] || { echo "::error::not on a machine of somebody's own"; exit 1; }
+          [ "$(uname -m)" = arm64 ]
+          sw_vers
+          xcodebuild -version
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Fetch Flutter
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/flutter.zip"
+          curl -fsSL --retry 3 --max-filesize "$FLUTTER_BYTES" -o "$archive" "$FLUTTER_URL"
+          [ "$(stat -f %z "$archive")" = "$FLUTTER_BYTES" ] || { echo "::error::Flutter: another size"; exit 1; }
+          echo "$FLUTTER_SHA256  $archive" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/sdk"
+          unzip -q "$archive" -d "$RUNNER_TEMP/sdk"
+          rm "$archive"
+          {
+            echo "FLUTTER_ROOT=$RUNNER_TEMP/sdk/flutter"
+            echo "PUB_CACHE=$RUNNER_TEMP/pub-cache"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the shell
+        run: *build
+
+      - uses: egao1980/cl-repository/.github/actions/setup-lisp@30aa5f5f5b35031b9a2e9ae34d028b73f54672ed # main, 2026-12-26
+      - uses: egao1980/cl-repository/.github/actions/ci@30aa5f5f5b35031b9a2e9ae34d028b73f54672ed # main, 2026-12-26
+        with:
+          phase: install
+
+      # screencapture is part of macOS. It films the whole screen for a fixed
+      # time; the marks say which part of it is the demo. It stops at a typed
+      # character, so its standard input has to stay open and silent.
+      - name: Start the camera
+        run: |
+          set -euo pipefail
+          film="$RUNNER_TEMP/film"; mkdir -p "$film"
+          cat > "$RUNNER_TEMP/camera.sh" <<'EOF'
+          film="$1"
+          screencapture -x "$film/before.png"
+          until [ -e "$film/go" ]; do sleep 0.1; done
+          date +%s > "$film/started"
+          tail -f /dev/null | screencapture -v -x -V 50 "$film/screen.mov"
+          date +%s > "$film/stopped"
+          EOF
+          nohup bash "$RUNNER_TEMP/camera.sh" "$film" > "$film/camera.log" 2>&1 &
+          echo "UI_FLUTTER_FILM=$film" >> "$GITHUB_ENV"
+
+      - uses: egao1980/cl-repository/.github/actions/ci@30aa5f5f5b35031b9a2e9ae34d028b73f54672ed # main, 2026-12-26
+        with:
+          phase: test
+
+      - name: Wait for the camera
+        if: always()
+        run: |
+          film="$RUNNER_TEMP/film"
+          [ -e "$film/go" ] || exit 0
+          for _ in $(seq 60); do [ -e "$film/stopped" ] && break; sleep 1; done
+          ls -l "$film"; cat "$film/camera.log"
+          [ -s "$film/screen.mov" ] || echo "::warning::the camera gave no film"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && env.UI_FLUTTER_FILM != ''
+        with:
+          name: film-macos
+          path: ${{ env.UI_FLUTTER_FILM }}
+          if-no-files-found: ignore
+          retention-days: 7
