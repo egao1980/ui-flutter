@@ -299,7 +299,7 @@ packages:
       path: "../ui_wire"
       relative: true
     source: path
-    version: "0.5.0"
+    version: "0.6.0"
   url_launcher:
     dependency: "direct main"
     description:
