@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:ui_wire/ui_wire.dart';
 
 import 'builders.dart';
+import 'closed_words.dart';
 import 'node.dart';
 import 'services.dart';
 import 'store.dart';
@@ -219,18 +220,8 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
   Widget _page(BuildContext context) {
     final view = store.view;
     if (view.link == WireLink.detached) {
-      final refusal = view.refusal;
-      return _Message(
-        icon: Icons.link_off,
-        title: refusal == null ? 'Closed' : 'Refused: ${refusal['reason']}',
-        text: refusal == null
-            ? 'The run closed this view.'
-            : [
-                if (refusal['text'] != null) '${refusal['text']}',
-                if (refusal['versions'] != null)
-                  'The run speaks: ${(refusal['versions'] as List).join(', ')}',
-              ].join('\n'),
-      );
+      final (:title, :text) = closedWords(view);
+      return _Message(icon: Icons.link_off, title: title, text: text);
     }
     final roots = _roots;
     if (roots.isEmpty) {

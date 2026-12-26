@@ -211,6 +211,68 @@ setTimeout(() => { throw new Error('thrown on purpose'); }, 0);~%"
                      (push (copy-list hello) hellos)
                      (and (equal *page-token* (getf hello :token)) "Ada")))))
 
+(defun nowhere-in-page-p (page secret)
+  "True when SECRET is not in what PAGE shows, asked for, logged, threw or keeps, nor in its
+address."
+  (flet ((clean (text) (not (search secret text))))
+    (and (clean (page-text page))
+         (every #'clean (page-requests page))
+         (every (lambda (entry) (clean (second entry))) (page-console page))
+         (every #'clean (page-exceptions page))
+         (equal (page-origin page) (page-js page "location.href"))
+         (equal "[[],[],\"\"]"
+                (page-js page "JSON.stringify([Object.keys(localStorage), Object.keys(sessionStorage), document.cookie])")))))
+
+(defun end-credential (page store)
+  "Revoke the live credential of STORE, and let PAGE say something: the run looks at a
+credential when it is told something. True when the page says that it was revoked."
+  (let ((live (remove :live (wire:list-credentials store)
+                      :key #'wire:credential-state :test-not #'eq)))
+    (and (= 1 (length live))
+         (wire:revoke-credential store (first live))
+         (tap page "[role=button]" "+")
+         (page-shows page "Credential revoked"))))
+
+(deftest a-page-that-pairs
+  ;; Wire 1.1 in the built page, over a real listener: a code in the fragment of the address
+  ;; the page is opened with, one that is typed, and one in the fragment of a page that is
+  ;; there already.
+  (let ((store (wire:make-credential-store)))
+    (for-each-browser
+     :counter
+     (lambda (page)
+       (flet ((attached-with (code)
+                (ok (page-until page (lambda () (page-attached-p page))) "the view attaches")
+                (ok (page-shows page "Count: 0"))
+                (ok (nowhere-in-page-p page code)
+                    "the code is not in the address, the storage, the requests or the console")))
+         (testing "a code in the fragment"
+           (let ((code (wire:issue-pairing-code store "fragment")))
+             (browser:navigate (page-browser page) "about:blank")
+             (browser:navigate (page-browser page)
+                               (wire:pairing-url (page-origin page) code))
+             (ok (enable-semantics page))
+             (attached-with code)
+             (ok (end-credential page store) "revoked: the view ends and says so")))
+         (testing "a typed code"
+           (let ((code (wire:issue-pairing-code store "typed")))
+             (ok (tap page "[role=button]" "Connect again"))
+             (ok (page-shows page "Connect to a run"))
+             (ok (type-into page "Pairing code (if the run shows one)" code))
+             (ok (tap page "[role=button]" "Connect"))
+             (attached-with code)
+             (ok (end-credential page store))))
+         (testing "a code that comes to a page that is there"
+           (let ((code (wire:issue-pairing-code store "later")))
+             (page-js page (format nil "location.hash = 'pairing=~A'" code))
+             (ok (page-shows page "Connect to a run") "the code waits on the connect screen")
+             (ok (equal (page-origin page) (page-js page "location.href"))
+                 "and is out of the address before it is used")
+             (ok (tap page "[role=button]" "Connect"))
+             (attached-with code)
+             (ok (end-credential page store))))))
+     :credentials store)))
+
 (deftest the-browser-is-gone-after-a-page-run
   (with-page-prerequisites (build browsers)
     (dolist (executable browsers)

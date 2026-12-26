@@ -3,6 +3,7 @@ library;
 
 export 'src/builders.dart' show standardBuilders, formFields;
 export 'src/catalog.dart';
+export 'src/closed_words.dart';
 export 'src/node.dart';
 export 'src/service_widgets.dart';
 export 'src/services.dart';

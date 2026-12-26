@@ -1,6 +1,6 @@
 # ui_wire
 
-The view end of [ui-wire](https://github.com/egao1980/ui-wire) 1.0 in Dart: what a view outside the Lisp image does with the messages of a run. Pure Dart, no Flutter, no pub.dev package at run time. Not published (`publish_to: none`).
+The view end of [ui-wire](https://github.com/egao1980/ui-wire) 1.1 in Dart: what a view outside the Lisp image does with the messages of a run. Pure Dart, no Flutter, no pub.dev package at run time. Not published (`publish_to: none`).
 
 | Library | Holds |
 |---------|-------|

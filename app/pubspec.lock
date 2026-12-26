@@ -145,7 +145,7 @@ packages:
     source: sdk
     version: "0.0.0"
   flutter_web_plugins:
-    dependency: transitive
+    dependency: "direct main"
     description: flutter
     source: sdk
     version: "0.0.0"
@@ -346,14 +346,14 @@ packages:
       path: "../packages/ui_flutter"
       relative: true
     source: path
-    version: "0.2.0"
+    version: "0.3.0"
   ui_wire:
     dependency: "direct main"
     description:
       path: "../packages/ui_wire"
       relative: true
     source: path
-    version: "0.2.0"
+    version: "0.3.0"
   url_launcher:
     dependency: transitive
     description:

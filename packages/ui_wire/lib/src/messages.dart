@@ -1,4 +1,4 @@
-/// Messages of wire version 1.0: the table, reading and writing.
+/// Messages of wire version 1.1: the table, reading and writing.
 library;
 
 import 'dart:convert';
@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'values.dart';
 
 /// The wire version this end speaks: `[major, minor]`.
-const List<int> wireVersion = [1, 0];
+const List<int> wireVersion = [1, 1];
 
 /// One row of the message table.
 final class MessageSpec {
@@ -34,6 +34,8 @@ const List<MessageSpec> wireMessageTypes = [
       'run',
       'token',
       'capabilities',
+      'minor',
+      'pairing',
     ],
   ),
   MessageSpec('events', 'to-run', ['events'], []),
@@ -45,7 +47,7 @@ const List<MessageSpec> wireMessageTypes = [
     'welcome',
     'to-view',
     ['version', 'run', 'view', 'class', 'commit'],
-    ['root'],
+    ['root', 'credential', 'expires'],
   ),
   MessageSpec('refused', 'to-view', ['reason'], ['versions', 'text']),
   MessageSpec(
@@ -317,6 +319,7 @@ Object? _field(String type, String key, Object? v, Set<String>? packages) {
       return [_int(l[0], key), _int(l[1], key)];
     case ('welcome', 'run'):
     case ('welcome', 'class'):
+    case ('welcome', 'credential'):
     case ('refused', 'reason'):
     case ('refused', 'text'):
     case ('link', 'reason'):
@@ -327,6 +330,7 @@ Object? _field(String type, String key, Object? v, Set<String>? packages) {
     case ('welcome', 'view'):
       return decodeValue(v);
     case ('welcome', 'commit'):
+    case ('welcome', 'expires'):
     case ('frame', 'commit'):
     case ('frame', 'seen'):
     case ('frame', 'from'):

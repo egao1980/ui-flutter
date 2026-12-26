@@ -11,7 +11,7 @@ Contract: [ui.md, the Flutter view end](https://github.com/egao1980/cl-stack/blo
 | `packages/ui_wire` | Dart, no Flutter | wire values and messages, channels, the view end, the conformance player | see its README |
 | `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the node classes ui-protocol 0.9.2's gallery uses, checked against sessions recorded in Lisp; see its README |
 | `app/` | Dart, Flutter | the shell: Windows desktop and web first | builds for both; connects to a run over a WebSocket; see its README |
-| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.2.0; see below |
+| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.3.0; see below |
 
 ## The Lisp side
 
@@ -100,6 +100,24 @@ The page takes the wire from its own origin and connects at once. `serve-shell` 
 
 A page URL carries no token: `:token` and `:principal` are refused (`shell-option-error`, restart `continue`: open the page without). When the endpoint has an `:authenticate`, the page's first hello is refused and it shows the connect screen; the token typed there is kept in the page's memory and sent in the next hello.
 
+### Pairing (0.3.0)
+
+An endpoint with a [credential store](https://github.com/egao1980/ui-wire#credentials-and-pairing-030-wire-11) gives a shell a token of its own for a one-time code:
+
+```lisp
+(defvar *store* (ui-wire:make-credential-store))
+(defvar *served* (ui-flutter:serve-shell (ui-wire:make-wire-endpoint *run* :credentials *store*)))
+(ui-wire:issue-pairing-code *store* "phone")   ; "K7QX-2M9D", 120 seconds, once
+(ui-wire:pairing-url (ui-flutter:served-shell-url *served*) "K7QX-2M9D")
+;; => "http://127.0.0.1:PORT/#pairing=K7QX-2M9D"
+```
+
+- Type the code on the connect screen, or open the pairing URL in a browser. The page takes the code out of its address before it shows anything. Opened in a tab where the page is already, the code waits in its field for Connect.
+- The token is kept in memory until you disconnect; it is not stored. When the link drops, the shell returns with it as the same view.
+- A code that is not accepted, and a credential that has expired or was revoked, are said in words, with what to do next.
+- A code that was said when the link broke is not tried again: it may be spent.
+- `launch-shell` takes no code, and its page URL no fragment.
+
 A text in a script the built-in font does not cover makes Flutter ask `fonts.gstatic.com`, which the policy refuses.
 
 ### Tests
@@ -109,7 +127,7 @@ A text in a script the built-in font does not cover makes Flutter ask `fonts.gst
 ### Not built
 
 - Android (`launch-shell :target :android` signals `shell-target-not-built`).
-- Pairing codes and stored credentials: a token is typed on the connect screen each time.
+- A stored credential: what a pairing gives is kept in memory only, and a shell that was closed pairs again. The platform's own store needs a plugin.
 - `wss` from the listener's own server.
 - Fonts for other scripts.
 
