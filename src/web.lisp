@@ -194,8 +194,10 @@ its defaults (HOST \"127.0.0.1\", PORT 0: any free one).
 
 Checked in this order: BUILD is a directory with an index.html (WEB-BUILD-NOT-FOUND, restart
 USE-VALUE), it is self-contained (WEB-BUILD-NOT-SELF-CONTAINED, restart CONTINUE), then what
-the listener checks and the bind, whose conditions pass through. Nothing is left listening
-when this does not return."
+the listener checks and the bind, whose conditions pass through: off loopback
+UI-WIRE.WS:WIRE-LISTENER-OPEN for an endpoint that authenticates nobody, and
+WIRE-LISTENER-CLEARTEXT for one with a credential store, since this server has no TLS (both
+with the restart CONTINUE). Nothing is left listening when this does not return."
   (declare (ignore host port hosts origins on-accept backend))
   (let* ((build (checked-web-build build))
          ;; The listener tells an option not given from NIL, so it gets the ones given. The

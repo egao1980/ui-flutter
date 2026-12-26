@@ -87,9 +87,10 @@ class _ShellHomeState extends State<ShellHome> {
   final TextEditingController _pairingField = TextEditingController();
   StreamSubscription<String>? _pairings;
 
-  /// What a pairing link brought, in words, until the person presses Connect.
-  /// While it is there the shell connects to nothing by itself.
-  String? _linkNotice;
+  /// What the last pairing link brought, until the person presses Connect: its
+  /// code, or empty when there was none to read. A shell that has one does not
+  /// begin a connection by itself.
+  String? _link;
 
   /// The run took the view and gave no credential for the code.
   bool _notPaired = false;
@@ -114,7 +115,7 @@ class _ShellHomeState extends State<ShellHome> {
       // After the links that came before anybody listened.
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => scheduleMicrotask(() {
-          if (!_closed && _linkNotice == null) _connect();
+          if (!_closed && _link == null) _connect();
         }),
       );
     }
@@ -146,11 +147,26 @@ class _ShellHomeState extends State<ShellHome> {
   /// Connect. Whoever wrote the link may want a try wasted, or the person in a
   /// view under a name that is not theirs.
   void _takeLink(String code) {
-    final usable = isPairingCode(code);
-    _pairingField.text = usable ? code : '';
-    _linkNotice = usable
-        ? 'A link brought this pairing code. Nothing is sent until you press Connect. Go on only if you asked for the code and know the address.'
-        : 'The link holds no pairing code that can be read. Type the code the run shows, or ask for a new link.';
+    _link = isPairingCode(code) ? code : '';
+    _pairingField.text = _link!;
+    // What was said before is about something else.
+    _error = null;
+  }
+
+  /// Says how a connection ended. A link may have come while it was made: the
+  /// words are not about its code.
+  void _failed(String text) =>
+      setState(() => _error = _link == null ? text : 'Before this link: $text');
+
+  /// What to say of the link, while its code is the one in the field and
+  /// nothing is on its way.
+  String? _linkWords() {
+    if (_link == null || _connecting || _pairingField.text != _link) {
+      return null;
+    }
+    return _link!.isEmpty
+        ? 'The link holds no pairing code that can be read. Type the code the run shows, or ask for a new link.'
+        : 'A link brought this pairing code. Nothing is sent until you press Connect. Go on only if you asked for the code and know the address.';
   }
 
   /// A link opened in a page that is there already, since any page can change
@@ -189,17 +205,15 @@ class _ShellHomeState extends State<ShellHome> {
     setState(() {
       _connecting = true;
       _error = null;
-      _linkNotice = null;
+      _link = null;
     });
     final WireChannel channel;
     try {
       channel = await widget.connector(uri);
     } catch (_) {
       if (_closed) return;
-      setState(() {
-        _connecting = false;
-        _error = 'No run answers at $uri';
-      });
+      _connecting = false;
+      _failed('No run answers at $uri');
       return;
     }
     if (_closed) {
@@ -219,7 +233,11 @@ class _ShellHomeState extends State<ShellHome> {
     channel.onActivity = store.pump;
     view.connect(channel);
     // Another one may have come while this one was on its way.
-    if (_pairingField.text == typed) _pairingField.clear();
+    if (_pairingField.text == typed) {
+      _pairingField.clear();
+      // The same link twice: its code is on its way.
+      if (_link == typed) _link = null;
+    }
     setState(() {
       _notPaired = false;
       _uri = uri;
@@ -241,13 +259,13 @@ class _ShellHomeState extends State<ShellHome> {
       // A refused token is not kept.
       _token = null;
       _drop();
-      setState(() => _error = text.isEmpty ? title : '$title. $text');
+      _failed(text.isEmpty ? title : '$title. $text');
     } else if (view.link == WireLink.away) {
       if (view.askedToPair && view.version == null) {
         // Said, and not answered: nobody knows whether the run took it.
         _drop();
-        setState(
-          () => _error = 'The link broke before the run answered. The pairing code may be spent: ask for a new one.',
+        _failed(
+          'The link broke before the run answered. The pairing code may be spent: ask for a new one.',
         );
       } else {
         _scheduleReturn();
@@ -255,7 +273,7 @@ class _ShellHomeState extends State<ShellHome> {
     } else if (view.link == WireLink.connected) {
       _tries = 0;
       _pairingField.clear();
-      _linkNotice = null;
+      _link = null;
       if (view.askedToPair && view.token == null && !_notPaired) {
         setState(() => _notPaired = true);
       }
@@ -373,8 +391,16 @@ class _ShellHomeState extends State<ShellHome> {
                 'Connect to a run',
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
-              if (_linkNotice != null)
-                Semantics(liveRegion: true, child: Text(_linkNotice!)),
+              ListenableBuilder(
+                listenable: _pairingField,
+                builder: (context, _) => switch (_linkWords()) {
+                  null => const SizedBox.shrink(),
+                  final words => Semantics(
+                    liveRegion: true,
+                    child: Text(words),
+                  ),
+                },
+              ),
               TextField(
                 key: const ValueKey('url'),
                 controller: _url,
