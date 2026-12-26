@@ -10,8 +10,8 @@ Contract: [ui.md, the Flutter view end](https://github.com/egao1980/cl-stack/blo
 |------|----------|-------|-------|
 | `packages/ui_wire` | Dart, no Flutter | wire values and messages, channels, the view end, the conformance player | see its README |
 | `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the node classes ui-protocol 0.9.2's gallery uses, checked against sessions recorded in Lisp; see its README |
-| `app/` | Dart, Flutter | the shell: Windows desktop and web first | builds for both; connects to a run over a WebSocket; see its README |
-| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.4.0; see below |
+| `app/` | Dart, Flutter | the shell: Windows, macOS and Linux desktops, and the web | connects to a run over a WebSocket; what was built and run where: [below](#the-desktop-shells) |
+| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.5.0; see below |
 
 ## The Lisp side
 
@@ -64,9 +64,24 @@ The process ends with code 0 when its standard input does.
 (ui-flutter:stop-shell *shell*)
 ```
 
-It starts `*shell-executable*`, or the Windows shell built in `app/` (`flutter build windows`). The token is written to the shell's standard input and is kept nowhere: not in the command, the URL, the `shell` object or a condition. `:token` is a string of one line or a function of no arguments that returns one. A string is an argument of the call, so a backtrace shows it in the frames of `launch-shell` and its caller. A function is called once, when the shell is there to read, and keeps the token out of every frame's arguments. A token with a line end is refused, and a shell that does not read its token within `:token-timeout` seconds (10) is killed: `shell-token-timeout`.
+It starts `*shell-executable*`, or this machine's shell built in `app/` (`flutter build windows`, `macos` or `linux`), whose place `(ui-flutter:built-shell-pathname)` names. The token is written to the shell's standard input and is kept nowhere: not in the command, the URL, the `shell` object or a condition. `:token` is a string of one line or a function of no arguments that returns one. A string is an argument of the call, so a backtrace shows it in the frames of `launch-shell` and its caller. A function is called once, when the shell is there to read, and keeps the token out of every frame's arguments. A token with a line end is refused, and a shell that does not read its token within `:token-timeout` seconds (10) is killed: `shell-token-timeout`.
 
 The URL of a shell, and of a page below, is checked before anything starts (`shell-url-error`, restart `use-value`). It needs a host. A query, a fragment or user info is refused, since a credential could end up there by mistake. So is every character a command line would quote or expand: blanks, control characters, quotes, backslashes, `&`, `|`, `^`, `<`, `>`, a `%` that does not begin a two-digit escape, and anything that is not ASCII. Give a host in another script in its `xn--` form.
+
+### The desktop shells
+
+| Platform | Built and run | Where |
+|---|---|---|
+| Windows x86-64 | by hand, with the live tests | a Windows 11 workstation |
+| macOS arm64 | [`desktop.yml`](.github/workflows/desktop.yml), with the live tests | GitHub's `macos-latest`, a hosted machine |
+| Linux x86-64 | `desktop.yml`, with the live tests | GitHub's `ubuntu-latest`, in the stack's CI container, under Xvfb with Mesa's software GL |
+
+Not run: Linux on a real desktop, on Wayland or on arm64, and Intel Macs. The shells are not signed for distribution, not notarised, and there is no store package or installer.
+
+- **macOS** needs a full Xcode to build. The application is sandboxed: it may dial out and open the files the person picks. A first start makes its container, `~/Library/Containers/dev.clstack.uiFlutterShell`.
+- **Linux** needs `clang cmake ninja-build pkg-config libgtk-3-dev` to build (Debian and Ubuntu's names).
+
+`desktop.yml` is started by hand (`gh workflow run desktop.yml --ref BRANCH`). It fetches Flutter 3.50.4 with a pinned digest, and never runs on a self-hosted machine, since the tests open the shell's window.
 
 ### The web shell
 
@@ -126,6 +141,8 @@ A text in a script the built-in font does not cover makes Flutter ask `fonts.gst
 ### Tests
 
 `(asdf:test-system "ui-flutter")`. With `FLUTTER_ROOT` set (or `dart` and `flutter` on `PATH`) it also runs the Dart harness and the suites of both packages; without them those tests are skipped. The packages must have been fetched once, since `pub get` runs offline. The tests of the built page need the web build in `app/build/web/` and Chrome or Edge, which they start headless; without them they are skipped too.
+
+The live tests open the desktop shell's window, so they run only with `UI_FLUTTER_LIVE=1`, after `flutter build` in `app/`: `launch-shell` on a run that asks for a token; clicks, a form, a typed pairing code and the code of a link that waits for Connect (`live_run_test.dart`); and a shell that returns by itself when another run takes the port (`demo_recording_test.dart`).
 
 ### Not built
 
