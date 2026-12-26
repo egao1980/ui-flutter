@@ -224,13 +224,12 @@ address."
                 (page-js page "JSON.stringify([Object.keys(localStorage), Object.keys(sessionStorage), document.cookie])")))))
 
 (defun end-credential (page store)
-  "Revoke the live credential of STORE, and let PAGE say something: the run looks at a
-credential when it is told something. True when the page says that it was revoked."
+  "Revoke the live credential of STORE. True when PAGE, which nobody touches, says that it was
+revoked: the run looks at the credential of a served connection four times a second."
   (let ((live (remove :live (wire:list-credentials store)
                       :key #'wire:credential-state :test-not #'eq)))
     (and (= 1 (length live))
          (wire:revoke-credential store (first live))
-         (tap page "[role=button]" "+")
          (page-shows page "Credential revoked"))))
 
 (deftest a-page-that-pairs
