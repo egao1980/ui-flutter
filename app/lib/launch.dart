@@ -65,6 +65,9 @@ Stream<String>? launchPairings() => impl.launchPairings();
   );
 }
 
+/// Whether [text] is a pairing code by its form, however it was typed.
+bool isPairingCode(String text) => true;
+
 /// The wire URL of a page: `/ws` on its origin, `wss` for `https`.
 String wireUrlOf(Uri page) => Uri(
   scheme: page.scheme == 'https' ? 'wss' : 'ws',

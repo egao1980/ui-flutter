@@ -232,6 +232,60 @@ revoked: the run looks at the credential of a served connection four times a sec
          (wire:revoke-credential store (first live))
          (page-shows page "Credential revoked"))))
 
+(defun wire-dials (page)
+  "How often PAGE has opened the wire."
+  (count (ufl:served-shell-wire-url (page-served page)) (page-requests page) :test #'string=))
+
+(defun open-link (page url)
+  "Open URL in the tab of PAGE as a new page, one that shows its semantics."
+  (browser:navigate (page-browser page) "about:blank")
+  (browser:navigate (page-browser page) url)
+  (enable-semantics page))
+
+(deftest a-link-sends-nothing-by-itself
+  ;; A page opened by a pairing link waits for Connect: whoever wrote the link may want a try
+  ;; of the live code wasted, or the person in a view under another's name.
+  (let ((store (wire:make-credential-store)))
+    (for-each-browser
+     :counter
+     (lambda (page)
+       (let ((code (wire:issue-pairing-code store "link"))
+             (idle (lambda ()           ; a while in which the run listens
+                     (page-until page (constantly nil) :timeout 3)))
+             (dials 0))
+         (flet ((quiet-p ()
+                  (funcall idle)
+                  (and (= dials (wire-dials page))
+                       (null (ui:ui-views (page-run page)))
+                       (null (wire:list-credentials store))
+                       (wire:pairing-code-live-p store))))
+           (ok (enable-semantics page))
+           (ok (page-shows page "Refused") "without a link the page dials by itself")
+           (setf dials (wire-dials page))
+           (testing "a code"
+             (ok (open-link page (wire:pairing-url (page-origin page) code)))
+             (ok (page-shows page "Nothing is sent until you press Connect"))
+             (ok (equal (page-origin page) (page-js page "location.href"))
+                 "the code has left the address")
+             (ok (quiet-p) "no dial, no hello, no view, and the code is not spent"))
+           (testing "a reload does not bring it back"
+             (page-js page "location.reload()")
+             (page-until page (lambda () (< dials (wire-dials page))))
+             (ok (enable-semantics page))
+             (ok (page-shows page "Refused") "it is a page without a link again")
+             (ok (nowhere-in-page-p page code))
+             (setf dials (wire-dials page))
+             (ok (quiet-p)))
+           (testing "what is no code"
+             (dolist (fragment '("pairing=" "pairing=HELLO" "/pairing=K7QX-2M9D"))
+               (testing fragment
+                 (ok (open-link page (format nil "~A#~A" (page-origin page) fragment)))
+                 (ok (page-shows page "The link holds no pairing code that can be read"))
+                 (ok (equal (page-origin page) (page-js page "location.href")))
+                 (ok (quiet-p))))))
+         (wire:revoke-pairing-code store)))
+     :credentials store)))
+
 (deftest a-page-that-pairs
   ;; Wire 1.1 in the built page, over a real listener: a code in the fragment of the address
   ;; the page is opened with, one that is typed, and one in the fragment of a page that is
@@ -247,10 +301,9 @@ revoked: the run looks at the credential of a served connection four times a sec
                     "the code is not in the address, the storage, the requests or the console")))
          (testing "a code in the fragment"
            (let ((code (wire:issue-pairing-code store "fragment")))
-             (browser:navigate (page-browser page) "about:blank")
-             (browser:navigate (page-browser page)
-                               (wire:pairing-url (page-origin page) code))
-             (ok (enable-semantics page))
+             (ok (open-link page (wire:pairing-url (page-origin page) code)))
+             (ok (page-shows page "Connect to a run") "the code waits on the connect screen")
+             (ok (tap page "[role=button]" "Connect"))
              (attached-with code)
              (ok (end-credential page store) "revoked: the view ends and says so")))
          (testing "a typed code"
