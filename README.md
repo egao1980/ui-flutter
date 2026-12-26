@@ -11,7 +11,7 @@ Contract: [ui.md, the Flutter view end](https://github.com/egao1980/cl-stack/blo
 | `packages/ui_wire` | Dart, no Flutter | wire values and messages, channels, the view end, the conformance player | see its README |
 | `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the node classes ui-protocol 0.9.2's gallery uses, checked against sessions recorded in Lisp; see its README |
 | `app/` | Dart, Flutter | the shell: Windows desktop and web first | builds for both; connects to a run over a WebSocket; see its README |
-| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.3.0; see below |
+| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.4.0; see below |
 
 ## The Lisp side
 
@@ -89,7 +89,9 @@ Then serve it beside the wire of an endpoint (ui-wire's `wire-endpoint`), on one
   …)                                                   ; stopped on every way out
 ```
 
-The page takes the wire from its own origin and connects at once. `serve-shell` looks for the build in `:build`, else in `ui-flutter:*web-build*`, else in `app/build/web/`. Its other keys (`:host`, `:port`, `:hosts`, `:origins`, `:on-accept`, `:backend`) are those of ui-wire's `make-wire-listener`. With `:host "0.0.0.0"` or `"::"` it listens on every address, and the two URLs name the loopback address, which a browser on this machine can open; put `"127.0.0.1"` (or `"::1"`) in `:hosts` too, or the wire refuses that page.
+The page takes the wire from its own origin and connects at once, unless a pairing link opened it. `serve-shell` looks for the build in `:build`, else in `ui-flutter:*web-build*`, else in `app/build/web/`. Its other keys (`:host`, `:port`, `:hosts`, `:origins`, `:on-accept`, `:backend`) are those of ui-wire's `make-wire-listener`. With `:host "0.0.0.0"` or `"::"` it listens on every address, and the two URLs name the loopback address, which a browser on this machine can open; put `"127.0.0.1"` (or `"::1"`) in `:hosts` too, or the wire refuses that page.
+
+This server speaks cleartext. For an endpoint with a credential store and a `:host` or one of `:hosts` off loopback, `serve-shell` passes on ui-wire's `wire-listener-cleartext`, and nothing listens. Put a proxy that ends TLS in front (or mount the listener's app in a server with TLS) and take the restart `continue` for that one call.
 
 - **The build is checked first.** No `index.html`: `web-build-not-found` (restart `use-value`). A file of the loader, the program or CanvasKit missing, a build made without `--no-web-resources-cdn`, which would ask a CDN, or a `flutter_bootstrap.js` of your own that sets `canvasKitBaseUrl` or names an `http:` or `https:` address: `web-build-not-self-contained` (restart `continue`: serve it anyway). `(ui-flutter:web-build-problems directory)` gives the list. It is a look at the text, not a proof.
 - **Caching.** Every file is `no-cache` with an `ETag`, so a browser asks again and gets a 304; the icons may be kept for a day.
@@ -100,7 +102,7 @@ The page takes the wire from its own origin and connects at once. `serve-shell` 
 
 A page URL carries no token: `:token` and `:principal` are refused (`shell-option-error`, restart `continue`: open the page without). When the endpoint has an `:authenticate`, the page's first hello is refused and it shows the connect screen; the token typed there is kept in the page's memory and sent in the next hello.
 
-### Pairing (0.3.0)
+### Pairing (0.3.0; a link waits for Connect since 0.4.0)
 
 An endpoint with a [credential store](https://github.com/egao1980/ui-wire#credentials-and-pairing-030-wire-11) gives a shell a token of its own for a one-time code:
 
@@ -112,7 +114,8 @@ An endpoint with a [credential store](https://github.com/egao1980/ui-wire#creden
 ;; => "http://127.0.0.1:PORT/#pairing=K7QX-2M9D"
 ```
 
-- Type the code on the connect screen, or open the pairing URL in a browser. The page takes the code out of its address before it shows anything. Opened in a tab where the page is already, the code waits in its field for Connect.
+- Type the code on the connect screen, or open the pairing URL in a browser. The page takes the code out of its address before it shows anything, fills it into its field beside the address it would connect to, and says that a link brought it. **Nothing is sent, not even a dial, until the person presses Connect** (or Enter in a field), since anybody can write a link: one could waste a try of the live code, or put the person into a view under another's name. The same holds for a link opened in a tab where the page is already; a connected page does not take it.
+- A reload does not bring the code back. A link that holds no code (`#pairing=HELLO`) is said in words, and the page waits with an empty field.
 - The token is kept in memory until you disconnect; it is not stored. When the link drops, the shell returns with it as the same view.
 - A code that is not accepted, and a credential that has expired or was revoked, are said in words, with what to do next.
 - A code that was said when the link broke is not tried again: it may be spent.

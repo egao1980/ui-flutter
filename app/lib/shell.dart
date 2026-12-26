@@ -33,7 +33,8 @@ class ShellApp extends StatelessWidget {
   /// last one repeats.
   final List<int> retry;
 
-  /// Pairing codes that come while the shell runs.
+  /// What pairing links bring while the shell runs, each as in
+  /// [LaunchConfig.pairing].
   final Stream<String>? pairings;
 
   @override
@@ -83,10 +84,12 @@ class _ShellHomeState extends State<ShellHome> {
     text: widget.config.principal ?? '',
   );
   final TextEditingController _tokenField = TextEditingController();
-  late final TextEditingController _pairingField = TextEditingController(
-    text: widget.config.pairing ?? '',
-  );
+  final TextEditingController _pairingField = TextEditingController();
   StreamSubscription<String>? _pairings;
+
+  /// What a pairing link brought, in words, until the person presses Connect.
+  /// While it is there the shell connects to nothing by itself.
+  String? _linkNotice;
 
   /// The run took the view and gave no credential for the code.
   bool _notPaired = false;
@@ -105,9 +108,15 @@ class _ShellHomeState extends State<ShellHome> {
   void initState() {
     super.initState();
     _token = widget.config.token;
+    if (widget.config.pairing case final code?) _takeLink(code);
     _pairings = widget.pairings?.listen(_pairingCame);
     if (widget.config.connect) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _connect());
+      // After the links that came before anybody listened.
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => scheduleMicrotask(() {
+          if (!_closed && _linkNotice == null) _connect();
+        }),
+      );
     }
   }
 
@@ -133,15 +142,25 @@ class _ShellHomeState extends State<ShellHome> {
     _store = null;
   }
 
-  /// A code from the address of a page that is there already: it waits in its
-  /// field for Connect, since any page can change the address of a tab it
-  /// opened. A shell that is connected does not take it.
+  /// A pairing link sends nothing by itself: its code waits in its field for
+  /// Connect. Whoever wrote the link may want a try wasted, or the person in a
+  /// view under a name that is not theirs.
+  void _takeLink(String code) {
+    final usable = isPairingCode(code);
+    _pairingField.text = usable ? code : '';
+    _linkNotice = usable
+        ? 'A link brought this pairing code. Nothing is sent until you press Connect. Go on only if you asked for the code and know the address.'
+        : 'The link holds no pairing code that can be read. Type the code the run shows, or ask for a new link.';
+  }
+
+  /// A link opened in a page that is there already, since any page can change
+  /// the address of a tab it opened. A shell that is connected does not take it.
   void _pairingCame(String code) {
     final link = _store?.view.link;
     if (link == WireLink.connected) return;
     if (link == WireLink.detached) _disconnect();
     _url.text = widget.config.url ?? _url.text;
-    _pairingField.text = code;
+    setState(() => _takeLink(code));
   }
 
   Future<void> _connect() async {
@@ -170,6 +189,7 @@ class _ShellHomeState extends State<ShellHome> {
     setState(() {
       _connecting = true;
       _error = null;
+      _linkNotice = null;
     });
     final WireChannel channel;
     try {
@@ -235,6 +255,7 @@ class _ShellHomeState extends State<ShellHome> {
     } else if (view.link == WireLink.connected) {
       _tries = 0;
       _pairingField.clear();
+      _linkNotice = null;
       if (view.askedToPair && view.token == null && !_notPaired) {
         setState(() => _notPaired = true);
       }
@@ -352,6 +373,8 @@ class _ShellHomeState extends State<ShellHome> {
                 'Connect to a run',
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
+              if (_linkNotice != null)
+                Semantics(liveRegion: true, child: Text(_linkNotice!)),
               TextField(
                 key: const ValueKey('url'),
                 controller: _url,

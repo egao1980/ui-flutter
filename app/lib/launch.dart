@@ -23,20 +23,23 @@ class LaunchConfig {
   /// the connect screen everywhere.
   final String? token;
 
-  /// A pairing code, from the fragment of a page only.
+  /// What a pairing link brought, from the fragment of a page only: a code as
+  /// far as anybody knows, empty when it could not be read. Null: no link.
   final String? pairing;
 
-  /// Whether to connect at once.
+  /// Whether to connect at once. A shell opened by a pairing link does not: it
+  /// sends nothing before the person presses Connect.
   final bool connect;
 }
 
 /// Desktop: `--url=`, `--principal=`, `--connect`, and `--token-stdin`
 /// (the token is the first line of standard input). Web: the wire is at
-/// `/ws` of the page's own origin, and the shell connects at once.
+/// `/ws` of the page's own origin, and the shell connects at once, unless a
+/// pairing link opened it.
 LaunchConfig launchConfig(List<String> args) => impl.launchConfig(args);
 
-/// The codes of pairing addresses opened while the page is there already;
-/// null where there is no page.
+/// What pairing links opened while the page is there already bring, each as in
+/// [LaunchConfig.pairing]; null where there is no page.
 Stream<String>? launchPairings() => impl.launchPairings();
 
 /// What the fragment `#pairing=CODE` of [page] holds, and the address
@@ -65,8 +68,11 @@ Stream<String>? launchPairings() => impl.launchPairings();
   );
 }
 
-/// Whether [text] is a pairing code by its form, however it was typed.
-bool isPairingCode(String text) => true;
+/// Whether [text] has the form of a pairing code, as the run reads what is
+/// typed: eight letters or digits without U, in either case, with blanks and
+/// hyphens anywhere. (The run takes O for 0, and I and L for 1.)
+bool isPairingCode(String text) =>
+    RegExp(r'^[ -]*(?:[0-9A-TV-Za-tv-z][ -]*){8}$').hasMatch(text);
 
 /// The wire URL of a page: `/ws` on its origin, `wss` for `https`.
 String wireUrlOf(Uri page) => Uri(
