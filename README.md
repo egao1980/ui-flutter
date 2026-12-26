@@ -11,7 +11,11 @@ Contract: [ui.md, the Flutter view end](https://github.com/egao1980/cl-stack/blo
 | `packages/ui_wire` | Dart, no Flutter | wire values and messages, channels, the view end, the conformance player | see its README |
 | `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the node classes ui-protocol 0.9.2's gallery uses, checked against sessions recorded in Lisp; see its README |
 | `app/` | Dart, Flutter | the shell: Windows, macOS and Linux desktops, and the web | connects to a run over a WebSocket; what was built and run where: [below](#the-desktop-shells) |
-| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.5.0; see below |
+| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.6.0; see below |
+
+## Secrets
+
+A field marked `:a11y (:secret t)`, or below a node that is, shows marks as a person types; a `textarea` too (0.6.0), one mark a character. Its text is not copied, not read by a screen reader and not learned by a keyboard. It needs a run on ui-protocol 0.14.0 or later, which puts the mark on every node below a secret container.
 
 ## The Lisp side
 

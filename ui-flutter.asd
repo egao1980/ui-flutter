@@ -1,13 +1,13 @@
 (defsystem "ui-flutter"
-  :version "0.5.0"
+  :version "0.6.0"
   :author "Nikolai Matiushev"
   :license "MIT"
   :description "A Flutter view end for ui-protocol over ui-wire: the Lisp side (the golden sessions, the conformance harness for the Dart end, launching the shell, serving the web shell beside the wire)."
   :homepage "https://github.com/egao1980/ui-flutter"
-  :depends-on ((:version "ui-wire" "0.4.0")
+  :depends-on ((:version "ui-wire" "0.6.0")
                "ui-wire/conformance"
                "ui-wire/ws"
-               (:version "ui-protocol" "0.9.2")
+               (:version "ui-protocol" "0.14.0")
                "ui-protocol/headless"
                "ui-protocol/gallery"
                (:version "canvas-protocol" "0.11.0")
@@ -37,10 +37,10 @@
 ;;; in a fresh image of this Lisp: they are data here, never loaded.
 (defsystem "ui-flutter/tests"
   :depends-on ("ui-flutter"
-               (:version "ui-wire" "0.2.0")
+               (:version "ui-wire" "0.6.0")
                "ui-wire/conformance"
                "ui-wire/ws"
-               (:version "ui-protocol" "0.9.2")
+               (:version "ui-protocol" "0.14.0")
                "ui-protocol/headless"
                "ui-protocol/gallery"
                (:version "encoding-protocol" "0.21.0")

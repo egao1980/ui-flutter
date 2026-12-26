@@ -228,7 +228,12 @@ void main() {
 
   // As ui-protocol 0.14.0 sends it: each node below the mark carries it too.
   testWidgets('fields two levels below a secret container', (tester) async {
-    for (final name in ['textarea', 'text-input', 'number-input', 'date-input']) {
+    for (final name in [
+      'textarea',
+      'text-input',
+      'number-input',
+      'date-input',
+    ]) {
       final rig = Rig(tester);
       await rig.start([
         ['create', 1, 'ui-protocol:window', []],

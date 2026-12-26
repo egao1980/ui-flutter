@@ -14,6 +14,28 @@ import 'node.dart';
 
 enum TextFieldKind { line, area, number, date }
 
+/// A controller whose text is drawn as marks while [masked]: Flutter obscures
+/// a field of one line only. One mark for each code unit keeps the caret and
+/// the selection right; line ends stay. Semantics read what is drawn.
+class _MaskingController extends TextEditingController {
+  _MaskingController({super.text});
+
+  bool masked = false;
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) => masked
+      ? TextSpan(style: style, text: text.replaceAll(RegExp(r'[^\n]'), '•'))
+      : super.buildTextSpan(
+          context: context,
+          style: style,
+          withComposing: withComposing,
+        );
+}
+
 class WireTextField extends StatefulWidget {
   const WireTextField(
     this.c, {
@@ -40,7 +62,8 @@ class WireTextField extends StatefulWidget {
 }
 
 class WireTextFieldState extends State<WireTextField> {
-  late final TextEditingController controller;
+  late final _MaskingController _controller;
+  TextEditingController get controller => _controller;
   final FocusNode _focus = FocusNode();
 
   /// A value of the run that waits for the composition to end.
@@ -61,7 +84,7 @@ class WireTextFieldState extends State<WireTextField> {
   @override
   void initState() {
     super.initState();
-    controller = TextEditingController(text: _value)
+    _controller = _MaskingController(text: _value)
       ..addListener(_controllerChanged);
     _focus.addListener(_focusChanged);
   }
@@ -137,7 +160,9 @@ class WireTextFieldState extends State<WireTextField> {
     final c = widget.c;
     final label = c.text('label');
     final area = widget.kind == TextFieldKind.area;
-    return ConstrainedBox(
+    final secret = c.a11y('secret') != null;
+    _controller.masked = area && secret;
+    final field = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 480),
       child: TextField(
         controller: controller,
@@ -146,7 +171,11 @@ class WireTextFieldState extends State<WireTextField> {
         readOnly:
             c.flag('read-only') ||
             !(c.handles(widget.event) || c.handles(widget.submitEvent)),
-        obscureText: !area && c.a11y('secret') != null,
+        obscureText: !area && secret,
+        autocorrect: !secret,
+        enableSuggestions: !secret,
+        enableIMEPersonalizedLearning: !secret,
+        contextMenuBuilder: _controller.masked ? _menuWithoutCopy : _menu,
         minLines: area ? 3 : 1,
         maxLines: area ? 8 : 1,
         keyboardType: switch (widget.kind) {
@@ -177,5 +206,29 @@ class WireTextFieldState extends State<WireTextField> {
         onSubmitted: area ? null : (text) => c.fire(widget.submitEvent, [text]),
       ),
     );
+    // Always there, so that a mark that comes or goes keeps the field's state.
+    return Actions(
+      actions: {
+        if (_controller.masked)
+          CopySelectionTextIntent: DoNothingAction(consumesKey: true),
+      },
+      child: field,
+    );
   }
+
+  static Widget _menu(BuildContext context, EditableTextState state) =>
+      AdaptiveTextSelectionToolbar.editableText(editableTextState: state);
+
+  static Widget _menuWithoutCopy(
+    BuildContext context,
+    EditableTextState state,
+  ) => AdaptiveTextSelectionToolbar.buttonItems(
+    anchors: state.contextMenuAnchors,
+    buttonItems: [
+      for (final item in state.contextMenuButtonItems)
+        if (item.type == ContextMenuButtonType.paste ||
+            item.type == ContextMenuButtonType.selectAll)
+          item,
+    ],
+  );
 }
