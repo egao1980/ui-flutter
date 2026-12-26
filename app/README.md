@@ -8,7 +8,7 @@ flutter build web --release --no-web-resources-cdn
 ```
 
 - **Desktop:** `ui_flutter_shell.exe --url=ws://127.0.0.1:7000/ws --connect [--principal=NAME] [--token-stdin]`. A token is the first line of standard input, never an option and never part of the URL. A pairing code is typed on the connect screen.
-- **Web:** `ui-flutter:serve-shell` serves the build and the wire on one port (see the [README](../README.md#the-web-shell)); the page connects to `/ws` on its own origin. A token or a pairing code is typed on the connect screen, or the code comes in the page's fragment (`#pairing=CODE`), which is removed from the address at once. What a pairing gives is kept in memory.
+- **Web:** `ui-flutter:serve-shell` serves the build and the wire on one port (see the [README](../README.md#the-web-shell)); the page connects to `/ws` on its own origin. A token or a pairing code is typed on the connect screen, or the code comes in the page's fragment (`#pairing=CODE`), which is removed from the address at once; the code then waits in its field, and nothing is sent before Connect. What a pairing gives is kept in memory.
 - When the link drops the shell keeps the view and returns on a new channel.
 
 Tests: `flutter test`.

@@ -12,11 +12,12 @@ external void _replaceState(JSAny? state, String unused, String url);
 external void _addEventListener(String type, JSFunction listener);
 
 /// Takes the pairing code of the page's address, and the fragment out of it.
+/// Empty when the address speaks of a pairing and no code can be read.
 String? _takePairing() {
   final found = pairingIn(Uri.base);
   if (found == null) return null;
   _replaceState(null, '', found.clean.toString());
-  return found.code;
+  return found.code ?? '';
 }
 
 LaunchConfig launchConfig(List<String> args) {

@@ -485,6 +485,27 @@ its configuration and LOAD after it."
             "an endpoint that authenticates may be known by other names")
         (ok (eql 200 (answer-status (http (port-of served) "/"))))))))
 
+(deftest a-shell-with-credentials-off-loopback-needs-tls
+  ;; ui-wire#16. The listener is bound to loopback here and known by another name, as behind a
+  ;; proxy, so that nothing listens on the network.
+  (with-small-build (build)
+    (with-gallery-run (run endpoint :counter :credentials (wire:make-credential-store))
+      (let ((hosts '("shell.example" "127.0.0.1")) (told '()))
+        (ok (signals (setf *sink* (ufl:serve-shell endpoint :build build :hosts hosts))
+                     'wws:wire-listener-cleartext)
+            "the page would get its token in clear")
+        (handler-bind ((wws:wire-listener-cleartext
+                         (lambda (condition)
+                           (push (wws:wire-listener-cleartext-hosts condition) told)
+                           (continue condition))))
+          (ufl:with-served-shell (served endpoint :build build :hosts hosts)
+            (ok (eql 200 (answer-status (http (port-of served) "/")))
+                "CONTINUE, for a proxy that ends TLS, serves it")))
+        (ok (equal '(("shell.example")) told))))
+    (with-gallery-run (run endpoint :counter :credentials (wire:make-credential-store))
+      (ufl:with-served-shell (served endpoint :build build)
+        (ok (ufl:served-shell-running-p served) "on loopback nothing is signalled")))))
+
 (deftest the-url-of-a-wildcard-bind
   ;; Listeners that are never started: on a wildcard address Windows asks its user about the
   ;; firewall. The URLs are composed of the host and the port asked for.

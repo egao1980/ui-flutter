@@ -23,6 +23,11 @@ final codeField = find.byKey(const ValueKey('pairing'));
 String codeText(WidgetTester tester) =>
     tester.widget<TextField>(codeField).controller!.text;
 
+String urlText(WidgetTester tester) => tester
+    .widget<TextField>(find.byKey(const ValueKey('url')))
+    .controller!
+    .text;
+
 /// The shell, connected (or trying to) as [config] says.
 Future<void> start(
   WidgetTester tester,
@@ -209,7 +214,31 @@ void main() {
     expect(find.textContaining('gave no credential'), findsNothing);
   });
 
-  testWidgets('a code from the page connects at once', (tester) async {
+  test('what is a code, as it may be typed', () {
+    for (final good in [
+      code,
+      'k7qx 2m9d',
+      'K7QX2M9D',
+      'oOiI-lL01',
+      ' K7QX-2M9D ',
+    ]) {
+      expect(isPairingCode(good), isTrue, reason: good);
+    }
+    for (final bad in [
+      '',
+      'X',
+      'K7QX-2M9',
+      'K7QX-2M9DD',
+      'K7QX-2M9U',
+      'K7QX_2M9D',
+      '\u212A7QX-2M9D', // the Kelvin sign, which lower-cases to k
+      'ab' * 32, // a token
+    ]) {
+      expect(isPairingCode(bad), isFalse, reason: bad);
+    }
+  });
+
+  testWidgets('a code from the page waits for Connect', (tester) async {
     final run = FakeRun();
     await start(
       tester,
@@ -220,13 +249,206 @@ void main() {
         connect: true,
       ),
     );
+    await tester.pump(const Duration(seconds: 30));
+    expect(run.uris, isEmpty, reason: 'nothing is dialled, so nothing is said');
+    expect(codeText(tester), code);
+    expect(urlText(tester), 'ws://h/ws', reason: 'where Connect goes');
+    expect(find.textContaining('Nothing is sent until'), findsOneWidget);
+    await tester.tap(find.text('Connect'));
+    await settle(tester);
+    expect(run.uris.single, Uri.parse('ws://h/ws'));
     expect(run.next()['pairing'], code);
     run.send(paired);
     run.send(tree(1));
     await settle(tester);
     expect(find.text('Live'), findsOneWidget);
+    run.send({'type': 'link', 'link': 'detached', 'reason': 'expired'});
+    await settle(tester);
+    await tester.tap(find.text('Connect again'));
+    await settle(tester);
+    expect(codeText(tester), isEmpty);
+    expect(find.textContaining('Nothing is sent until'), findsNothing);
   });
 
+  for (final bad in ['', 'HELLO', 'K7QX-2M9D-AAAA', 'ab' * 32]) {
+    testWidgets('a link with no code in it is said in words: "$bad"', (
+      tester,
+    ) async {
+      final run = FakeRun();
+      await start(
+        tester,
+        run,
+        config: LaunchConfig(url: 'ws://h/ws', pairing: bad, connect: true),
+      );
+      await tester.pump(const Duration(seconds: 30));
+      expect(run.uris, isEmpty);
+      expect(find.textContaining('holds no pairing code'), findsOneWidget);
+      expect(codeText(tester), isEmpty);
+      if (bad.isNotEmpty) expect(find.textContaining(bad), findsNothing);
+      // The right one can be typed.
+      await typeCode(tester);
+      expect(run.next()['pairing'], code);
+      expect(find.textContaining('holds no pairing code'), findsNothing);
+    });
+  }
+
+  testWidgets('a link with no code that comes later is said in words too', (
+    tester,
+  ) async {
+    final run = FakeRun();
+    final later = StreamController<String>();
+    addTearDown(later.close);
+    await start(tester, run, pairings: later.stream);
+    later.add(code);
+    await settle(tester);
+    later.add('HELLO');
+    await settle(tester);
+    expect(find.textContaining('holds no pairing code'), findsOneWidget);
+    expect(find.textContaining('Nothing is sent until'), findsNothing);
+    expect(codeText(tester), isEmpty, reason: 'the last link counts');
+    later.add(code);
+    await settle(tester);
+    expect(find.textContaining('holds no pairing code'), findsNothing);
+    expect(find.textContaining('Nothing is sent until'), findsOneWidget);
+    expect(codeText(tester), code);
+    expect(run.uris, isEmpty);
+  });
+
+  testWidgets('a link that comes before a page connects by itself stops it', (
+    tester,
+  ) async {
+    // Whoever opened the page can change its address at any moment, also
+    // between its start and its first frame.
+    final run = FakeRun();
+    final later = StreamController<String>()..add(code);
+    addTearDown(later.close);
+    await start(
+      tester,
+      run,
+      config: const LaunchConfig(url: 'ws://h/ws', connect: true),
+      pairings: later.stream,
+    );
+    await tester.pump(const Duration(seconds: 30));
+    expect(run.uris, isEmpty);
+    expect(codeText(tester), code);
+    await tester.tap(find.text('Connect'));
+    await settle(tester);
+    expect(run.next()['pairing'], code);
+  });
+
+  testWidgets('a link that comes while a page connects by itself is not said', (
+    tester,
+  ) async {
+    final dialled = Completer<void>();
+    final run = FakeRun()..hold = dialled.future;
+    final later = StreamController<String>();
+    addTearDown(later.close);
+    await start(
+      tester,
+      run,
+      config: const LaunchConfig(url: 'ws://h/ws', connect: true),
+      pairings: later.stream,
+    );
+    later.add(code);
+    await settle(tester);
+    dialled.complete();
+    await settle(tester);
+    expect(run.next().containsKey('pairing'), isFalse);
+    run.send({'type': 'refused', 'reason': 'token', 'text': 'token: no'});
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 30));
+    expect(run.ends.length, 1, reason: 'the code waits for a press');
+    expect(codeText(tester), code);
+    expect(find.textContaining('Nothing is sent until'), findsOneWidget);
+  });
+  final notice = find.textContaining('A link brought this pairing code');
+
+  testWidgets('a link clears what the screen said before it', (tester) async {
+    final run = FakeRun();
+    final later = StreamController<String>();
+    addTearDown(later.close);
+    await start(tester, run, pairings: later.stream);
+    await typeCode(tester);
+    run.send({'type': 'refused', 'reason': 'pairing', 'text': 'no'});
+    await settle(tester);
+    expect(find.textContaining('is not accepted'), findsOneWidget);
+    later.add('AAAA-BBBB');
+    await settle(tester);
+    expect(notice, findsOneWidget);
+    expect(find.textContaining('is not accepted'), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('url')), 'http://h/');
+    await tester.tap(find.text('Connect'));
+    await settle(tester);
+    expect(find.textContaining('must start with'), findsOneWidget);
+    later.add('CCCC-DDDD');
+    await settle(tester);
+    expect(find.textContaining('must start with'), findsNothing);
+    expect(run.ends.length, 1);
+  });
+
+  for (final (what, end) in [
+    (
+      'refused',
+      (FakeRun run) =>
+          run.send({'type': 'refused', 'reason': 'pairing', 'text': 'no'}),
+    ),
+    ('broken', (FakeRun run) => run.ends.last.close()),
+  ]) {
+    testWidgets('$what, with another link meanwhile: which code it was', (
+      tester,
+    ) async {
+      final dialled = Completer<void>();
+      final run = FakeRun()..hold = dialled.future;
+      final later = StreamController<String>();
+      addTearDown(later.close);
+      await start(tester, run, pairings: later.stream);
+      await typeCode(tester);
+      later.add('AAAA-BBBB');
+      await settle(tester);
+      expect(notice, findsNothing, reason: 'something is being sent');
+      dialled.complete();
+      await settle(tester);
+      expect(run.next()['pairing'], code);
+      end(run);
+      await settle(tester);
+      expect(codeText(tester), 'AAAA-BBBB');
+      expect(notice, findsOneWidget);
+      expect(find.textContaining('Before this link: '), findsOneWidget);
+    });
+
+    testWidgets('$what, with the same link meanwhile: the code is gone', (
+      tester,
+    ) async {
+      final dialled = Completer<void>();
+      final run = FakeRun()..hold = dialled.future;
+      final later = StreamController<String>();
+      addTearDown(later.close);
+      await start(tester, run, pairings: later.stream);
+      await typeCode(tester);
+      later.add(code);
+      await settle(tester);
+      dialled.complete();
+      await settle(tester);
+      end(run);
+      await settle(tester);
+      expect(codeText(tester), isEmpty);
+      expect(notice, findsNothing);
+      expect(find.textContaining('Before this link: '), findsNothing);
+    });
+  }
+
+  testWidgets('the words go with the code of the link', (tester) async {
+    final run = FakeRun();
+    await start(
+      tester,
+      run,
+      config: const LaunchConfig(url: 'ws://h/ws', pairing: code),
+    );
+    expect(notice, findsOneWidget);
+    await tester.enterText(codeField, 'AAAA-BBBB');
+    await tester.pump();
+    expect(notice, findsNothing);
+  });
   testWidgets('a code that comes later waits in its field for Connect', (
     tester,
   ) async {
