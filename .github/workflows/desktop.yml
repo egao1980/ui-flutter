@@ -9,6 +9,9 @@
 # full Xcode, and a sandboxed application keeps a container in the home of the
 # user who runs it. So there is no `route` job here, on purpose.
 #
+# Pinned by commit or digest here; the stack's own setup-lisp calls some
+# actions of its repository by branch.
+#
 # Flutter is fetched from its own release bucket into the job's folder and
 # unpacked only when size and SHA-256 are the ones written here.
 name: Desktop shells
@@ -43,8 +46,8 @@ jobs:
   linux:
     if: inputs.os != 'macos'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    container: ghcr.io/egao1980/cl-repository/ci-base:latest
+    timeout-minutes: 90
+    container: ghcr.io/egao1980/cl-repository/ci-base@sha256:d18727be68ded809c08ead9a3b47b991373765f46d93b9d95052526c32f4c2a7 # latest, 2026-12-26
     env:
       FLUTTER_URL: https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.4-stable.tar.xz
       FLUTTER_BYTES: "1523115192"
@@ -131,8 +134,16 @@ jobs:
         with:
           phase: test
 
+      - name: Stop the camera
+        if: always() && env.UI_FLUTTER_FILM != ''
+        run: |
+          film="$UI_FLUTTER_FILM"
+          touch "$film/go" "$film/done"; sleep 1
+          frames="$(find "$film/frames" -type f | wc -l)"; echo "$frames frames"
+          [ "$frames" -gt 100 ] || echo "::warning::the camera gave no film"
+
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
+        if: always() && env.UI_FLUTTER_FILM != ''
         with:
           name: film-linux
           path: ${{ env.UI_FLUTTER_FILM }}
@@ -187,7 +198,8 @@ jobs:
           phase: install
 
       # screencapture is part of macOS. It films the whole screen for a fixed
-      # time; the marks say which part of it is the demo.
+      # time; the marks say which part of it is the demo. It stops at a typed
+      # character, so its standard input has to stay open and silent.
       - name: Start the camera
         run: |
           set -euo pipefail
@@ -197,7 +209,7 @@ jobs:
           screencapture -x "$film/before.png"
           until [ -e "$film/go" ]; do sleep 0.1; done
           date +%s > "$film/started"
-          screencapture -v -x -V 50 "$film/screen.mov"
+          tail -f /dev/null | screencapture -v -x -V 50 "$film/screen.mov"
           date +%s > "$film/stopped"
           EOF
           nohup bash "$RUNNER_TEMP/camera.sh" "$film" > "$film/camera.log" 2>&1 &
@@ -214,9 +226,10 @@ jobs:
           [ -e "$film/go" ] || exit 0
           for _ in $(seq 60); do [ -e "$film/stopped" ] && break; sleep 1; done
           ls -l "$film"; cat "$film/camera.log"
+          [ -s "$film/screen.mov" ] || echo "::warning::the camera gave no film"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
+        if: always() && env.UI_FLUTTER_FILM != ''
         with:
           name: film-macos
           path: ${{ env.UI_FLUTTER_FILM }}

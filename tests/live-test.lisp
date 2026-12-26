@@ -5,14 +5,20 @@
 ;;; gestures the Dart side makes. A window opens, so these tests run only where
 ;;; UI_FLUTTER_LIVE is set; the workflow desktop.yml sets it.
 
-(defparameter *live-timeout* 1500
+(defparameter *live-timeout* 1200
   "Seconds an integration test of the shell gets, its build included.")
 
 (defmacro with-live-shell (() &body body)
-  "BODY where a window may open; elsewhere the test is skipped, and says why."
-  `(if (uiop:getenvp "UI_FLUTTER_LIVE")
-       (progn ,@body)
-       (skip "the shell opens a window: set UI_FLUTTER_LIVE=1 to run it")))
+  "BODY where a window may open; elsewhere the test is skipped, and says why. Where it was asked
+for, a toolchain or a built shell that is missing is a failure and no reason to skip."
+  `(cond ((not (uiop:getenvp "UI_FLUTTER_LIVE"))
+          (skip "the shell opens a window: set UI_FLUTTER_LIVE=1 to run it"))
+         ((not (ufl:find-flutter))
+          (fail "UI_FLUTTER_LIVE is set, and there is no flutter"))
+         ((not (let ((ufl:*shell-executable* nil)) (ufl:find-shell)))
+          (fail (format nil "UI_FLUTTER_LIVE is set, and no shell is built at ~A"
+                        (ufl:built-shell-pathname))))
+         (t ,@body)))
 
 (defun this-device ()
   "What flutter calls the desktop of this machine."
@@ -69,7 +75,8 @@ and the output."
             (process:kill process :force t :tree t)))
         (let ((code (and (< (get-universal-time) deadline)
                          (process:wait process :timeout 30))))
-          (bt:join-thread reader)
+          ;; A process left over could hold the pipe: what was read so far is worth more.
+          (loop repeat 100 while (bt:thread-alive-p reader) do (sleep 0.1))
           (take-lines)
           (values code (format nil "~{~A~%~}~A" (reverse seen) (file-tail errors))))))))
 
@@ -84,31 +91,29 @@ and the output."
     (let ((ufl:*shell-executable* nil)
           (hellos '())
           (token "a-token-for-the-live-test"))
-      (if (null (ufl:find-shell))
-          (skip "no built shell on this machine: run flutter build in app/")
-          (with-gallery-run (run endpoint :counter
-                                 :authenticate (lambda (hello)
-                                                 (push (copy-list hello) hellos)
-                                                 (and (equal token (getf hello :token)) "Ada")))
-            (wws:with-wire-listener (listener endpoint)
-              (let ((shell (ufl:launch-shell (wws:wire-listener-url listener)
-                                             :principal "Ada" :token (constantly token))))
-                (unwind-protect
-                     (progn
-                       (ok (equal (uiop:native-namestring (ufl:built-shell-pathname))
-                                  (first (ufl:shell-command shell)))
-                           "launch-shell starts the shell built in app/")
-                       (ok (run-until run (lambda () (attached-p run endpoint)) :timeout 90)
-                           "it dials and its view attaches")
-                       (ok (equal "Ada" (getf (first hellos) :principal))
-                           "it had its options")
-                       (ok (equal token (getf (first hellos) :token))
-                           "and the token, from its standard input")
-                       (ok (ufl:shell-alive-p shell)))
-                  (stopped shell))
-                (ok (not (ufl:shell-alive-p shell)) "stop-shell ends it")
-                (ok (run-until run (lambda () (not (attached-p run endpoint))) :timeout 30)
-                    "and the run has no attached view any more"))))))))
+      (with-gallery-run (run endpoint :counter
+                             :authenticate (lambda (hello)
+                                             (push (copy-list hello) hellos)
+                                             (and (equal token (getf hello :token)) "Ada")))
+        (wws:with-wire-listener (listener endpoint)
+          (let ((shell (ufl:launch-shell (wws:wire-listener-url listener)
+                                         :principal "Ada" :token (constantly token))))
+            (unwind-protect
+                 (progn
+                   (ok (equal (uiop:native-namestring (ufl:built-shell-pathname))
+                              (first (ufl:shell-command shell)))
+                       "launch-shell starts the shell built in app/")
+                   (ok (run-until run (lambda () (attached-p run endpoint)) :timeout 90)
+                       "it dials and its view attaches")
+                   (ok (equal "Ada" (getf (first hellos) :principal))
+                       "it had its options")
+                   (ok (equal token (getf (first hellos) :token))
+                       "and the token, from its standard input")
+                   (ok (ufl:shell-alive-p shell)))
+              (stopped shell))
+            (ok (not (ufl:shell-alive-p shell)) "stop-shell ends it")
+            (ok (run-until run (lambda () (not (attached-p run endpoint))) :timeout 30)
+                "and the run has no attached view any more")))))))
 
 (deftest gestures-of-the-shell-reach-live-runs
   ;; live_run_test.dart: clicks, a form, a typed code, and a link that waits for Connect. A
@@ -159,12 +164,14 @@ and the output."
                                "a click of the paired view reached the run")))))))))))
 
 (defun film-mark (name)
-  "Tell whoever films the screen: the file NAME appears in the directory UI_FLUTTER_FILM."
+  "Tell whoever films the screen: the file NAME appears in the directory UI_FLUTTER_FILM, with
+the time in seconds of the Unix epoch."
   (let ((directory (uiop:getenvp "UI_FLUTTER_FILM")))
     (when directory
       (with-open-file (stream (merge-pathnames name (uiop:ensure-directory-pathname directory))
                               :direction :output :if-exists :supersede)
-        (format stream "~D~%" (get-universal-time))))))
+        (format stream "~D~%" (- (get-universal-time)
+                                 (encode-universal-time 0 0 0 1 1 1970 0)))))))
 
 (deftest the-shell-returns-to-a-run-in-the-place-of-another
   ;; demo_recording_test.dart, slow enough to follow: the counter, then its listener stops and
