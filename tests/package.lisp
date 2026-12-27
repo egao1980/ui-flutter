@@ -475,21 +475,10 @@ status line is read: after a 101 the server says no more."
 ;;; The built page in a browser. Chrome, Chromium and Edge speak CDP; browser-protocol
 ;;; starts the one it is given, headless and with a profile of its own, and stops it.
 
-(defun installed-browsers ()
-  "The browsers of this machine that browser-protocol can drive, one per program name:
-what FIND-BROWSER-EXECUTABLE finds first, then every candidate path that is there."
-  (let ((names '()) (found '()))
-    (dolist (candidate (cons (browser:find-browser-executable)
-                             browser:*browser-executable-candidates*))
-      (let ((file (and candidate (probe-file candidate))))
-        (when (and file (not (member (pathname-name file) names :test #'string-equal)))
-          (push (pathname-name file) names)
-          (push file found))))
-    (nreverse found)))
-
 (defmacro with-installed-browsers ((browsers) &body body)
-  "BODY with BROWSERS, the installed ones. Without one the test is skipped, and says why."
-  `(let ((,browsers (installed-browsers)))
+  "BODY with BROWSERS, the programs of the installed ones that browser-protocol can drive.
+Without one the test is skipped, and says why."
+  `(let ((,browsers (mapcar #'cdr (browser:installed-browsers))))
      (if (null ,browsers)
          (skip "no Chrome, Chromium or Edge on this machine (browser-protocol finds none)")
          (progn ,@body))))
@@ -505,9 +494,7 @@ either the test is skipped, and says why."
 
 (defstruct page
   browser executable run endpoint served
-  (requests '())                        ; every URL the page asked for, newest first
-  (console '())                         ; (kind text): console calls and log entries
-  (exceptions '()))                     ; uncaught exceptions, their texts
+  log)                                  ; browser-protocol's, from before the page was opened
 
 (defvar *last-browser-process* nil
   "The process of the browser the last CALL-WITH-PAGE started.")
@@ -515,41 +502,19 @@ either the test is skipped, and says why."
 (defvar *last-browser-profile* nil
   "The profile directory of that browser.")
 
-(defun watch-page (page)
-  "Collect what the page asks for, what it logs and what it throws."
-  (let ((b (page-browser page)))
-    (browser:cdp-call b "Network.enable")
-    (browser:cdp-call b "Runtime.enable")
-    (browser:cdp-call b "Log.enable")
-    (browser:on-cdp-event b "Network.requestWillBeSent"
-                          (lambda (params)
-                            (push (gethash "url" (gethash "request" params))
-                                  (page-requests page))))
-    (browser:on-cdp-event b "Network.webSocketCreated"
-                          (lambda (params)
-                            (push (gethash "url" params) (page-requests page))))
-    (browser:on-cdp-event b "Runtime.consoleAPICalled"
-                          (lambda (params)
-                            (push (list (gethash "type" params)
-                                        (format nil "~{~A~^ ~}"
-                                                (map 'list
-                                                     (lambda (argument)
-                                                       (or (gethash "value" argument)
-                                                           (gethash "description" argument)))
-                                                     (gethash "args" params))))
-                                  (page-console page))))
-    (browser:on-cdp-event b "Log.entryAdded"
-                          (lambda (params)
-                            (let ((entry (gethash "entry" params)))
-                              (push (list (gethash "level" entry) (gethash "text" entry))
-                                    (page-console page)))))
-    (browser:on-cdp-event b "Runtime.exceptionThrown"
-                          (lambda (params)
-                            (let* ((details (gethash "exceptionDetails" params))
-                                   (exception (gethash "exception" details)))
-                              (push (format nil "~A~@[ ~A~]" (gethash "text" details)
-                                            (and exception (gethash "description" exception)))
-                                    (page-exceptions page)))))))
+(defun page-requests (page)
+  "Every URL PAGE asked for, WebSockets too, oldest first."
+  (mapcar #'browser:network-request-url (browser:page-log-requests (page-log page))))
+
+(defun page-console (page)
+  "(level text) of what PAGE wrote to the console, and of Chrome's own log entries."
+  (mapcar (lambda (message)
+            (list (browser:console-message-level message) (browser:console-message-text message)))
+          (browser:page-log-console (page-log page))))
+
+(defun page-exceptions (page)
+  "The texts of what PAGE threw and nothing caught."
+  (mapcar #'browser:page-error-text (browser:page-log-errors (page-log page))))
 
 (defun call-with-served-page (served run endpoint executable function)
   "Call FUNCTION with a PAGE: the page of SERVED, behind which is ENDPOINT of RUN, open in the
@@ -557,11 +522,10 @@ browser EXECUTABLE, headless, which is closed at the end."
   (browser:with-browser (b :executable executable :timeout 30)
     (setf *last-browser-process* (browser:chrome-browser-process b)
           *last-browser-profile* (browser:chrome-browser-profile b))
-    (let ((page (make-page :browser b :executable executable :run run
-                           :endpoint endpoint :served served)))
-      (watch-page page)
+    (browser:with-page-log (log b)
       (browser:navigate b (ufl:served-shell-url served))
-      (funcall function page))))
+      (funcall function (make-page :browser b :executable executable :run run
+                                   :endpoint endpoint :served served :log log)))))
 
 (defun call-with-page (program executable function &rest endpoint-options)
   "Call FUNCTION with a PAGE: the gallery's PROGRAM on a run of this thread, served with
@@ -574,8 +538,14 @@ browser is closed, the listener stopped and the run stopped, whatever FUNCTION d
          endpoint-options))
 
 (defun page-until (page predicate &key (timeout 30))
-  "Step the run of PAGE until PREDICATE is true: its value, or NIL after TIMEOUT seconds."
-  (run-until (page-run page) predicate :timeout timeout))
+  "Step the run of PAGE until PREDICATE is true: its value, or NIL after TIMEOUT seconds. An
+error of the page, such as an element that is not there yet, counts as not yet."
+  (handler-case (browser:wait-for (page-browser page)
+                                  (lambda ()
+                                    (headless:ui-step (page-run page))
+                                    (funcall predicate))
+                                  :timeout timeout :interval 0.01)
+    (browser:browser-timeout () nil)))
 
 (defun page-js (page expression)
   (browser:eval-js (page-browser page) expression))
@@ -602,26 +572,13 @@ when it is clicked. True once that was done."
   "True once the semantics tree of PAGE holds TEXT."
   (page-until page (lambda () (and (search text (page-text page)) t)) :timeout timeout))
 
-(defun node-centre (page selector label)
-  "The centre (x y), in CSS pixels, of the semantics node under SELECTOR whose text or
-aria-label is LABEL, or NIL."
-  (let ((centre (page-js page (format nil "(() => { const e = [...document.querySelectorAll('flt-semantics-host ' + ~S)].find(e => e.textContent.trim() === ~S || e.getAttribute('aria-label') === ~S); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"
-                                      selector label label))))
-    (and (vectorp centre) (coerce centre 'list))))
-
 (defun tap (page selector label)
-  "A mouse click, through CDP's input, at the centre of the semantics node LABEL under
-SELECTOR, once it is there. The centre, or NIL when the node did not show."
-  (let ((centre (page-until page (lambda () (node-centre page selector label)))))
-    (when centre
-      (destructuring-bind (x y) centre
-        (loop for (type button count) in '(("mouseMoved" "none" 0)
-                                           ("mousePressed" "left" 1)
-                                           ("mouseReleased" "left" 1))
-              do (browser:cdp-call (page-browser page) "Input.dispatchMouseEvent"
-                                   (list :type type :x x :y y :button button
-                                         :click-count count)))))
-    centre))
+  "A real mouse click on the semantics node under SELECTOR whose text or aria-label is LABEL,
+once it can be clicked. NIL when it could not in time."
+  (page-until page (lambda ()
+                     (browser:click-element (page-browser page)
+                                            (concatenate 'string "flt-semantics-host " selector)
+                                            :text label))))
 
 (defun focused-label (page)
   "The aria-label of the element of PAGE that has the focus, or \"\"."
@@ -653,7 +610,7 @@ the wire's. data: and blob: URLs name no host."
                      (string= wire url)
                      (uiop:string-prefix-p "data:" url)
                      (uiop:string-prefix-p "blob:" url)))
-               (reverse (page-requests page)))))
+               (page-requests page))))
 
 (defun requested-p (page name)
   "True when PAGE asked for the file NAME of its own origin."
@@ -666,8 +623,8 @@ the wire's. data: and blob: URLs name no host."
 error such as a refused request or a Content-Security-Policy violation) and what it threw."
   (append (remove-if-not (lambda (entry) (member (first entry) '("error" "assert")
                                                  :test #'string=))
-                         (reverse (page-console page)))
-          (mapcar (lambda (text) (list "exception" text)) (reverse (page-exceptions page)))))
+                         (page-console page))
+          (mapcar (lambda (text) (list "exception" text)) (page-exceptions page))))
 
 (defun screenshot-pathname (name)
   "Where the screenshot NAME of a page run is written: the demo copies it from there."

@@ -348,7 +348,7 @@ revoked: the run looks at the credential of a served connection four times a sec
   (let ((browser:*browser-executable-candidates* '())
         (browser:*browser-executable-names* '())
         (rove:*enable-colors* nil))
-    (ok (null (installed-browsers)))
+    (ok (null (browser:installed-browsers)))
     (dolist (name '(what-a-page-does-wrong-is-seen the-page-attaches-by-itself))
       (when (or (eq name 'what-a-page-does-wrong-is-seen) (ufl:find-web-build))
         (let ((report (with-output-to-string (rove:*report-stream*)
