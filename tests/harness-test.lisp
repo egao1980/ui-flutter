@@ -460,7 +460,7 @@
                                                         :setup (member-of script "setup")))))
           (ok (conf:conformance-report-passed-p report)
               (format nil "~A: ~S" name (conf:conformance-report-failures report)))))
-      (ok (ufl:harness-process-alive-p process) "one process played the 15 scripts"))))
+      (ok (ufl:harness-process-alive-p process) "one process played them all"))))
 
 (deftest the-player-sees-what-the-dart-end-does
   ;; hello.json with an ack expected where the view owes none: it fails there, nothing came.

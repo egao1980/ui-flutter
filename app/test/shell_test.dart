@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_flutter_shell/launch.dart';
 import 'package:ui_flutter_shell/shell.dart';
+import 'package:ui_wire/ui_wire.dart';
 
 import 'fake_run.dart';
 
@@ -265,4 +266,121 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   });
+
+  testWidgets(
+    'a run that takes the connection and stays silent: the shell dials again',
+    (tester) async {
+      await tester.runAsync(() async {
+        final previous = HttpOverrides.current;
+        HttpOverrides.global = null;
+        addTearDown(() => HttpOverrides.global = previous);
+        const limit = Duration(milliseconds: 300);
+        final requests = <HttpRequest>[];
+        final hellos = <Map>[];
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        Future<void> answer(HttpRequest request) async {
+          final socket = await WebSocketTransformer.upgrade(
+            request,
+            protocolSelector: (p) => p.first,
+          );
+          socket.listen((data) {
+            final m = jsonDecode(data as String) as Map;
+            if (m['type'] != 'hello') return;
+            hellos.add(m);
+            socket.add(jsonEncode(welcome));
+            socket.add(jsonEncode(tree(1)));
+            // The first link breaks once the shell shows the run.
+            if (requests.length == 1) {
+              Timer(const Duration(milliseconds: 100), socket.close);
+            }
+          });
+        }
+
+        server.listen((request) {
+          requests.add(request);
+          // The second and the third dial get no answer.
+          if (requests.length == 1 || requests.length > 3) answer(request);
+        });
+        Future<void> until(bool Function() there) async {
+          final clock = Stopwatch()..start();
+          while (!there()) {
+            expect(clock.elapsed, lessThan(const Duration(seconds: 20)));
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            await tester.pump();
+          }
+        }
+
+        await tester.pumpWidget(
+          ShellApp(
+            config: LaunchConfig(
+              url: 'ws://127.0.0.1:${server.port}/ws',
+              token: 's3cret',
+              connect: true,
+            ),
+            connector: (uri) => connectWebSocket(uri, timeout: limit),
+            retry: const [0],
+          ),
+        );
+        await until(() => requests.length == 2);
+        await until(() => find.textContaining('Offline').evaluate().isNotEmpty);
+        await until(() => hellos.length == 2);
+        await until(() => find.textContaining('Offline').evaluate().isEmpty);
+        expect(find.text('Live'), findsOneWidget);
+        expect(requests.length, 4);
+        // The same view, with the token it had, to the address it had.
+        expect((hellos.last['view'], hellos.last['token']), (7, 's3cret'));
+        for (final request in requests) {
+          expect(request.uri.toString(), '/ws');
+          expect(request.headers.toString(), isNot(contains('s3cret')));
+        }
+        // An answer that comes now finds nobody: no hello, and the view stays.
+        await answer(requests[1]).catchError((Object _) {});
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await tester.pump();
+        expect(hellos.length, 2);
+        expect(find.textContaining('Offline'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      });
+    },
+  );
+
+  testWidgets(
+    'a first dial that is not answered ends, and the code is not said',
+    (tester) async {
+      await tester.runAsync(() async {
+        final previous = HttpOverrides.current;
+        HttpOverrides.global = null;
+        addTearDown(() => HttpOverrides.global = previous);
+        final got = <int>[];
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(server.close);
+        server.listen(
+          (socket) => socket.listen(got.addAll, onError: (Object _) {}),
+        );
+        await tester.pumpWidget(
+          ShellApp(
+            config: LaunchConfig(url: 'ws://127.0.0.1:${server.port}/ws'),
+            connector: (uri) => connectWebSocket(
+              uri,
+              timeout: const Duration(milliseconds: 200),
+            ),
+          ),
+        );
+        final field = find.byKey(const ValueKey('pairing'));
+        await tester.enterText(field, 'K7QX-2M9D');
+        await tester.tap(find.text('Connect'));
+        final clock = Stopwatch()..start();
+        while (find.textContaining('No run answers').evaluate().isEmpty) {
+          expect(clock.elapsed, lessThan(const Duration(seconds: 10)));
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+        }
+        // Not spent: it waits in its field for the next Connect.
+        expect(tester.widget<TextField>(field).controller!.text, 'K7QX-2M9D');
+        expect(String.fromCharCodes(got), contains('GET /ws'));
+        expect(String.fromCharCodes(got), isNot(contains('K7QX')));
+      });
+    },
+  );
 }

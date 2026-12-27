@@ -27,9 +27,10 @@ the name of the tool.")
   ((cause :initarg :cause :initform nil :reader shell-not-found-cause
           :documentation "What process-protocol signalled, or NIL when there is no file."))
   (:documentation "The shell of LAUNCH-SHELL is not there, or is there and is no program: then
-CAUSE says why it did not start. Restart USE-VALUE: another executable.")
+CAUSE says why it did not start. NAME is the path given, else the place of this machine's build
+(BUILT-SHELL-PATHNAME). Restart USE-VALUE: another executable.")
   (:report (lambda (condition stream)
-             (format stream "There is no shell at ~A.~@[ It did not start: ~A~] Build it (flutter build windows, macos or linux, in app/), or set *SHELL-EXECUTABLE*."
+             (format stream "There is no shell at ~A.~@[ It did not start: ~A~] Set *SHELL-EXECUTABLE* to one, or build it in a checkout (flutter build windows, macos or linux, in app/): the published package holds no build."
                      (tool-not-found-name condition)
                      (shell-not-found-cause condition)))))
 
@@ -43,6 +44,17 @@ CAUSE says why it did not start. Restart USE-VALUE: another executable.")
                      (golden-session-unknown-name condition)))))
 
 ;;; ---- The harness process ----
+
+(define-condition harness-copy-error (ui-flutter-error)
+  ((directory :initarg :directory :reader harness-copy-error-directory)
+   (cause :initarg :cause :reader harness-copy-error-cause
+          :documentation "What the file system signalled."))
+  (:documentation "The copy of the harness START-HARNESS-PROCESS runs could not be made in
+DIRECTORY, in the user's cache directory.")
+  (:report (lambda (condition stream)
+             (format stream "The conformance harness could not be copied to ~A: ~A Another cache directory is named with XDG_CACHE_HOME."
+                     (uiop:native-namestring (harness-copy-error-directory condition))
+                     (harness-copy-error-cause condition)))))
 
 (define-condition harness-error (ui-flutter-error)
   ((process :initarg :process :reader harness-error-process))

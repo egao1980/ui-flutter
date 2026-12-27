@@ -8,10 +8,10 @@ The view end of [ui-wire](https://github.com/egao1980/ui-wire) 1.1 in Dart: what
 | `messages.dart` | the message table, `encodeMessage`, `decodeMessage`, ops, rules, results |
 | `admission.dart` | what the view does with a message in a state; the rows are generated from `protocol.json` |
 | `channel.dart` | `WireChannel`, `MemoryChannel`, `BufferedChannel` |
-| `ws.dart` | `connectWebSocket(uri)`: `dart:io` on the VM and on desktop, the browser's `WebSocket` on the web |
+| `ws.dart` | `connectWebSocket(uri)`: `dart:io` on the VM and on desktop, the browser's `WebSocket` on the web. The handshake may take `timeout` (`handshakeTimeout`, 10 s); after it the connection is let go and a late answer opens nothing. A redirect is an error |
 | `view.dart` | `WireView`: tree, frames, events, the outbox, the return, a new run |
 | `conformance.dart` | the player for ui-wire's `view/*.json` scripts, `ConformanceHarness`, `WireViewHarness` |
-| `conformance_server.dart` | `ConformanceServer`, `serveConformance`: the view end behind a line protocol, for the player in Lisp. The process is `dart run ui_wire:conformance_harness`; the protocol is in the [README of the repository](../../README.md#the-conformance-harness) |
+| `conformance_server.dart` | `ConformanceServer`, `serveConformance`: the view end behind a line protocol, for the player in Lisp. The process is `bin/conformance_harness.dart`; the protocol is in the [README of the repository](../../README.md#the-conformance-harness) |
 
 ```dart
 final view = WireView(principal: 'Ada', token: token, reports: {'change': 'value'});

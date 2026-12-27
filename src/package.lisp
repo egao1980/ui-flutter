@@ -46,4 +46,4 @@ docs/capabilities/ui.md, sections UFL Lisp side contract and UFL web shell contr
    #:shell-option-error #:shell-option-error-option #:shell-option-error-target
    #:web-build-error #:web-build-error-directory
    #:web-build-not-found
-   #:web-build-not-self-contained #:web-build-not-self-contained-problems #:built-shell-pathname))
+   #:web-build-not-self-contained #:web-build-not-self-contained-problems #:built-shell-pathname #:harness-directory #:harness-copy-error #:harness-copy-error-directory #:harness-copy-error-cause))

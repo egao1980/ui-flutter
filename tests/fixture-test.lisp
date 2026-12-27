@@ -22,7 +22,7 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
   (let ((entries (manifest-entries)))
     (ok (equal (sort (mapcar #'car entries) #'string<)
                (sort (suite-paths) #'string<))
-        "protocol.json and the 15 view scripts, nothing else")
+        "protocol.json and the 25 view scripts, nothing else")
     (ok (every (lambda (entry)
                  (and (= 64 (length (cdr entry)))
                       (every (lambda (ch) (digit-char-p ch 16)) (cdr entry))
@@ -33,17 +33,26 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
 (deftest the-installed-ui-wire-has-these-scripts
   (ok (equal (sort (mapcar #'pathname-name (conf:conformance-scripts :end :view)) #'string<)
              (sort (copy-list *view-scripts*) #'string<))
-      "the view scripts of the loaded ui-wire are the 15 the contract names"))
+      "the view scripts of the loaded ui-wire are the 25 of its 0.7.0"))
 
 (deftest the-copy-is-the-installed-suite
   (dolist (entry (manifest-entries))
     (destructuring-bind (path . sum) entry
       (testing path
-        (ok (string= sum (sha256 (installed-conformance-file path)))
-            "the manifest has the sum of the file of the loaded ui-wire")
-        (ok (string= sum (sha256 (repo-file (format nil "packages/ui_wire/test/conformance/~A"
-                                                    path))))
-            "the copy has the sum of the manifest")))))
+        (let* ((installed (installed-conformance-file path))
+               (copy (repo-file (format nil "packages/ui_wire/test/conformance/~A" path)))
+               (protocols (and (string= path "protocol.json")
+                               (list (file-json installed) (file-json copy)))))
+          (ok (string= sum (sha256 copy)) "the copy has the sum of the manifest")
+          (if (and protocols
+                   (not (apply #'same-json-p
+                               (mapcar (lambda (json) (member-of json "version")) protocols))))
+              ;; A later minor only adds optional keys: what an end does stays the same.
+              (ok (apply #'same-json-p
+                         (mapcar (lambda (json) (member-of json "admission")) protocols))
+                  "the loaded ui-wire is of another minor, with the same admission table")
+              (ok (string= sum (sha256 installed))
+                  "the manifest has the sum of the file of the loaded ui-wire")))))))
 
 (deftest the-copy-holds-nothing-else
   (ok (equal (sort (mapcar #'pathname-name
@@ -51,7 +60,7 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
                             (repo-file "packages/ui_wire/test/conformance/view/") "*.json"))
                    #'string<)
              (sort (copy-list *view-scripts*) #'string<))
-      "view/ of the copy has the 15 scripts and no other"))
+      "view/ of the copy has these scripts and no other"))
 
 (defun pubspec-version (relative)
   (member-of (yaml:decode (file-text (repo-file relative))) "version"))
