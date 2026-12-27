@@ -25,16 +25,11 @@ the name of the tool.")
 
 (define-condition shell-not-found (tool-not-found)
   ((cause :initarg :cause :initform nil :reader shell-not-found-cause
-          :documentation "What process-protocol signalled, or NIL when there is no file.")
-   (target :initarg :target :initform :desktop :reader shell-not-found-target
-           :documentation "The target of the launch: whether a shell or an opener was looked for."))
-  (:documentation "The program of LAUNCH-SHELL (the shell, or with :TARGET :WEB the opener of URLs)
-is not there, or is there and is no program: then CAUSE says why it did not start. Restart
-USE-VALUE: another executable.")
+          :documentation "What process-protocol signalled, or NIL when there is no file."))
+  (:documentation "The shell of LAUNCH-SHELL is not there, or is there and is no program: then
+CAUSE says why it did not start. Restart USE-VALUE: another executable.")
   (:report (lambda (condition stream)
-             (format stream (if (eq (shell-not-found-target condition) :web)
-                                "An opener of URLs was not found: ~A.~@[ It did not start: ~A~] Set *URL-OPENER* to the program that opens a URL in the browser."
-                                "There is no shell at ~A.~@[ It did not start: ~A~] Build it (flutter build windows, macos or linux, in app/), or set *SHELL-EXECUTABLE*.")
+             (format stream "There is no shell at ~A.~@[ It did not start: ~A~] Build it (flutter build windows, macos or linux, in app/), or set *SHELL-EXECUTABLE*."
                      (tool-not-found-name condition)
                      (shell-not-found-cause condition)))))
 
@@ -132,13 +127,16 @@ was killed.")
 (define-condition shell-option-error (ui-flutter-error)
   ((option :initarg :option :reader shell-option-error-option)
    (target :initarg :target :reader shell-option-error-target))
-  (:documentation "TARGET takes no OPTION (:TOKEN or :PRINCIPAL): the page of a web shell gets
-nothing but its URL. Knows the option's name and not its value. Restart CONTINUE: launch
-without it.")
+  (:documentation "TARGET takes no OPTION (:TOKEN, :PRINCIPAL or :EXECUTABLE): the page of a web
+shell gets nothing but its URL. Knows the option's name and not its value. Restart CONTINUE:
+launch without it.")
   (:report (lambda (condition stream)
-             (format stream "The target ~S takes no ~S: all it is given is a URL, which is no place for one."
+             (format stream "The target ~S takes no ~S: ~A"
                      (shell-option-error-target condition)
-                     (shell-option-error-option condition)))))
+                     (shell-option-error-option condition)
+                     (if (eq :executable (shell-option-error-option condition))
+                         "set process-protocol's *URL-OPENER* to the program that opens URLs."
+                         "all it is given is a URL, which is no place for one.")))))
 
 ;;; ---- The web build ----
 

@@ -11,7 +11,7 @@ Contract: [ui.md, the Flutter view end](https://github.com/egao1980/cl-stack/blo
 | `packages/ui_wire` | Dart, no Flutter | wire values and messages, channels, the view end, the conformance player | see its README |
 | `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the node classes ui-protocol 0.9.2's gallery uses, checked against sessions recorded in Lisp; see its README |
 | `app/` | Dart, Flutter | the shell: Windows, macOS and Linux desktops, and the web | connects to a run over a WebSocket; what was built and run where: [below](#the-desktop-shells) |
-| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.6.0; see below |
+| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.7.0; see below |
 
 ## Secrets
 
@@ -117,7 +117,7 @@ This server speaks cleartext. For an endpoint with a credential store and a `:ho
 - **Policy.** Every file is sent with `ui-flutter:*shell-content-security-policy*`, read when `serve-shell` is called: scripts, styles, fonts and connections of the page's own origin only.
 - **A file that cannot be read**, because a build is writing it, is a 500 with the same headers, `no-store` and a fixed text. The reason is a warning in the server's log.
 
-`launch-shell :target :web` starts the system's program for URLs, or `ui-flutter:*url-opener*`, with the URL as its only added argument. Only a string without a directory is looked up on `PATH`; a pathname, or a string with a directory, is a file, a relative one from `*default-pathname-defaults*`, and one that is not there is `shell-not-found`. `stop-shell` on what it returns closes no browser: it waits for the opener, 5 seconds by default, and returns its exit code, or NIL when it is still running. The opener is a stand-in in the tests; the system's own has not been run by them.
+`launch-shell :target :web` checks the URL and hands it to process-protocol's `open-url`: the system's program for URLs gets it as its only added argument, and the value is `T` (0.7.0; before, a `shell` around the opener's process). `process-protocol:*url-opener*` names another program. One that is not there or fails is `process-protocol:url-opener-error`, restart `use-value`. `ui-flutter:*url-opener*` and `find-url-opener` are gone, and `:executable` is the desktop shell's only (`shell-option-error`).
 
 A page URL carries no token: `:token` and `:principal` are refused (`shell-option-error`, restart `continue`: open the page without). When the endpoint has an `:authenticate`, the page's first hello is refused and it shows the connect screen; the token typed there is kept in the page's memory and sent in the next hello.
 

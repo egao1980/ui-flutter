@@ -1,5 +1,5 @@
 (defsystem "ui-flutter"
-  :version "0.6.0"
+  :version "0.7.0"
   :author "Nikolai Matiushev"
   :license "MIT"
   :description "A Flutter view end for ui-protocol over ui-wire: the Lisp side (the golden sessions, the conformance harness for the Dart end, launching the shell, serving the web shell beside the wire)."
@@ -13,7 +13,7 @@
                (:version "canvas-protocol" "0.11.0")
                (:version "encoding-protocol" "0.21.0")
                (:version "json-protocol" "0.17.0")
-               (:version "process-protocol" "0.17.0")
+               (:version "process-protocol" "0.19.0")
                (:version "process-backend-uiop" "0.8.0")
                (:version "middleware-static" "0.1.0")
                (:version "middleware-headers" "0.2.0")
@@ -47,7 +47,7 @@
                (:version "json-protocol" "0.17.0")
                (:version "yaml-protocol" "0.11.0")
                (:version "crypto-protocol" "0.11.0")
-               (:version "process-protocol" "0.17.0")
+               (:version "process-protocol" "0.19.0")
                (:version "process-backend-uiop" "0.8.0")
                (:version "io-socket" "0.13.0")
                (:version "browser-protocol" "0.4.4")
@@ -69,7 +69,6 @@
                (:file "live-test")
                (:module "stand-in"
                 :components ((:static-file "harness.lisp")
-                             (:static-file "opener.lisp")
                              (:static-file "shell.lisp"))))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run-suite :ui-flutter/tests)
