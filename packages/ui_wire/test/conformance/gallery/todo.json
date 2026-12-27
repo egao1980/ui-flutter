@@ -1,11 +1,11 @@
 {
   "name": "todo",
   "end": "view",
-  "about": "A program of ui-protocol's gallery run with its script, recorded in Lisp by ui-flutter. Do not edit.",
+  "about": "A program of ui-protocol's gallery run with its script, recorded by ui-wire/sessions. Do not edit.",
   "setup": {"reported":[["ui-protocol:text-input","change","value"]]},
   "steps": [
     {"expect":{"type":"hello","versions":[1]}},
-    {"send":{"class":"full","commit":1,"run":"golden","type":"welcome","version":[1,0],"view":1}},
+    {"send":{"class":"full","commit":1,"run":"gallery","type":"welcome","version":[1,0],"view":1}},
     {"send":{"commit":1,"keys":[[1,"main"],[2,"new"],[3,"add"],[4,"reverse"],[5,"items"]],"kind":"tree","ops":[["create",1,"ui-protocol:window",["title","Todo","width",null,"height",null,"min-width",null,"min-height",null,"resizable",true,"on-close",null,"on-resize",null,"on-focus",null,"on-drop",null,"enabled",true,"visible",true,"a11y",null]],["create",2,"ui-protocol:text-input",["name","new","label","New item","value","","placeholder",null,"required",null,"error",null,"on-change",{"$kw":"draft"},"on-submit",{"$kw":"add"},"enabled",true,"visible",true,"a11y",null]],["insert",1,2,0],["create",3,"ui-protocol:button",["label","Add","on-click",{"$kw":"add"},"enabled",true,"visible",true,"a11y",null]],["insert",1,3,1],["create",4,"ui-protocol:button",["label","Reverse","on-click",{"$kw":"reverse"},"enabled",true,"visible",true,"a11y",null]],["insert",1,4,2],["create",5,"ui-protocol:stack",["gap",{"$kw":"m"},"direction",{"$kw":"vertical"},"enabled",true,"visible",true,"a11y",null]],["insert",1,5,3],["insert",0,1,0]],"rules":[{"event":"change","handle":2,"offline":"queue"},{"event":"submit","handle":2,"offline":"queue"},{"event":"click","handle":3,"offline":"queue"},{"event":"click","handle":4,"offline":"queue"}],"seen":0,"type":"frame"}},
     {"expect":{"commit":1,"results":0,"type":"ack"}},
     {"do":"fire","event":"change","path":["main","new"],"payload":["a"]},

@@ -226,6 +226,7 @@ class _ShellHomeState extends State<ShellHome> {
       principal: name.isEmpty ? null : name,
       token: _token,
       pairing: code.isEmpty ? null : code,
+      capabilities: catalog.capabilities,
       reportedProp: catalog.reportedProp,
     );
     final store = UiStore(view, catalog: catalog);

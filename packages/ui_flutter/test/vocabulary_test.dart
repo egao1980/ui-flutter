@@ -1,7 +1,7 @@
 // The widgets of the catalog: each builds, each reads the props a recorded
 // session gives, and each event of the catalog is fired by its gesture. The
-// shapes of props and payloads are those of the golden sessions
-// (../ui_wire/test/golden/), which golden_widget_test.dart plays.
+// shapes of props and payloads are those of the gallery sessions of ui-wire
+// (../ui_wire/test/conformance/gallery/), which gallery_widget_test.dart plays.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -45,7 +45,6 @@ void main() {
     final catalog = Catalog.standard;
     expect(catalog.unsupported.keys, [
       'ui-protocol:tray',
-      'ui-protocol:tree-item',
       'ui-protocol:window',
     ]);
     for (final MapEntry(key: name, value: handlers)

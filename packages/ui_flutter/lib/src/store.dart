@@ -2,6 +2,8 @@
 /// an op rebuilds the widgets of the nodes it touched and no others.
 library;
 
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 import 'package:ui_wire/ui_wire.dart';
 
@@ -29,6 +31,8 @@ class UiStore {
   final _Tick _roots = _Tick();
   final _Tick _link = _Tick();
   final Map<int, Widget> _widgets = {};
+  final Map<String, Future<Uint8List?>> _assets = {};
+  final Set<String> _failedAssets = {};
   int _resultsSeen = 0;
   WireLink? _lastLink;
 
@@ -54,6 +58,28 @@ class UiStore {
   Widget widgetOf(int handle, Widget Function() make) =>
       _widgets.putIfAbsent(handle, make);
 
+  /// The bytes at [url], an address the run declares, loaded once by [load].
+  /// Null when it cannot be had; it is tried again after the next `welcome`.
+  Future<Uint8List?> asset(
+    String url,
+    Future<Uint8List?> Function(Uri uri) load,
+  ) => _assets.putIfAbsent(url, () async {
+    Uint8List? bytes;
+    try {
+      bytes = await load(Uri.parse(url));
+    } catch (_) {}
+    if (bytes == null) _failedAssets.add(url);
+    return bytes;
+  });
+
+  void _forgetAssets() {
+    final declared = view.assets.values.toSet();
+    _assets.removeWhere(
+      (url, _) => !declared.contains(url) || _failedAssets.contains(url),
+    );
+    _failedAssets.clear();
+  }
+
   void _changed() {
     final changes = view.takeChanges();
     if (changes.replaced) {
@@ -77,6 +103,7 @@ class UiStore {
     _widgets.removeWhere((handle, _) => view.node(handle) == null);
     if (view.link != _lastLink) {
       _lastLink = view.link;
+      if (view.link == WireLink.connected) _forgetAssets();
       _link.tick();
       // What can be used depends on the link: every control looks again.
       for (final handle in _ticks.keys.toList()) {
@@ -111,9 +138,27 @@ class UiStore {
     WireNode node,
     String event, [
     List<Object?> payload = const [],
+  ]) => _fire(node, event, payload);
+
+  /// The user drops [source] on [target]: the event `drop` with what the
+  /// source offers, the position (`before`, `after` or `on`) and the key of
+  /// the child of [target] it refers to, or null for [target] itself.
+  FireOutcome? drop(
+    WireNode source,
+    WireNode target, {
+    String position = 'on',
+    Object? key,
+  }) =>
+      _fire(target, 'drop', [source.props['drag'], Kw(position), key], source);
+
+  FireOutcome? _fire(
+    WireNode node,
+    String event,
+    List<Object?> payload, [
+    WireNode? source,
   ]) {
     try {
-      final outcome = view.fireNode(node, event, payload);
+      final outcome = view.fireNode(node, event, payload, source);
       if (outcome.status == 'blocked' || outcome.status == 'dropped') {
         onNotice?.call((
           kind: outcome.status,

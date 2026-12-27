@@ -1,5 +1,5 @@
 /// The conformance player: plays a script of ui-wire's suite
-/// (`tests/conformance/view/*.json`) against a view end, as the README of
+/// (`tests/conformance/view/*.json`, `1.2/view/` and `gallery/`) against a view end, as the README of
 /// ui-wire says under "Running the scripts against an end in another
 /// language".
 library;
@@ -58,6 +58,10 @@ WireView viewFromSetup(
     principal: principal,
     token: setup['token'] as String?,
     pairing: setup['pairing'] as String?,
+    minor: setup['minor'] as int?,
+    capabilities: setup['catalog'] == null
+        ? null
+        : {'catalog': setup['catalog']},
     versions: [
       for (final v in (setup['versions'] as List?) ?? const [1]) v as int,
     ],
@@ -98,6 +102,13 @@ class WireViewHarness implements ConformanceHarness {
           step['event'] as String,
           (decodeValue(step['payload']) as List<Object?>?) ?? const [],
         );
+      case 'drop':
+        final payload = decodeValue(step['payload']) as List<Object?>;
+        view.drop(decodeValue(step['source']) as List<Object?>, path(), [
+          payload.first,
+          payload.elementAtOrNull(1) ?? const Kw('on'),
+          payload.elementAtOrNull(2),
+        ]);
       case 'resend':
         view.resend(step['id'] as int);
       case 'note':

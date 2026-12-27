@@ -1,5 +1,5 @@
 /// What a view does on its own machine for a node: opening a link, asking
-/// for files. The defaults use the `url_launcher` and `file_selector`
+/// for files, loading a declared asset. The defaults use the `url_launcher` and `file_selector`
 /// plugins; a test or an application gives its own.
 library;
 
@@ -7,6 +7,8 @@ import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/foundation.dart';
 import 'package:ui_wire/ui_wire.dart';
 import 'package:url_launcher/url_launcher.dart' as launcher;
+
+import 'assets.dart' as assets;
 
 /// What a `file-chooser` node asks for.
 class FileRequest {
@@ -73,6 +75,7 @@ class ViewServices {
     required this.openUrl,
     required this.chooseFiles,
     required this.canChooseFiles,
+    this.loadAsset = assets.loadAsset,
   });
 
   /// Opens a link outside the view. False when it could not.
@@ -85,6 +88,10 @@ class ViewServices {
   /// page never learns the path of a file.
   final bool canChooseFiles;
 
+  /// Loads a declared asset, or gives null: the placeholder is shown. It is
+  /// called with the URLs of the last `welcome` and no others.
+  final Future<Uint8List?> Function(Uri uri) loadAsset;
+
   /// The services of the platform, through the plugins.
   static const ViewServices platform = ViewServices(
     openUrl: _open,
@@ -92,16 +99,19 @@ class ViewServices {
     canChooseFiles: !kIsWeb,
   );
 
-  /// No services: a link is not opened, a chooser can only be cancelled.
+  /// No services: a link is not opened, a chooser can only be cancelled, no
+  /// asset is loaded.
   static const ViewServices none = ViewServices(
     openUrl: _noOpen,
     chooseFiles: _noChoose,
     canChooseFiles: false,
+    loadAsset: _noAsset,
   );
 }
 
 Future<bool> _noOpen(Uri uri) async => false;
 Future<List<String>?> _noChoose(FileRequest request) async => null;
+Future<Uint8List?> _noAsset(Uri uri) async => null;
 
 Future<bool> _open(Uri uri) async {
   if (!openableSchemes.contains(uri.scheme)) return false;

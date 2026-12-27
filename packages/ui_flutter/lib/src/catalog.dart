@@ -14,10 +14,7 @@ final class CatalogEntry {
       props = [...(json['props'] as List? ?? const []).cast<String>()],
       ignored = [...(json['ignored'] as List? ?? const []).cast<String>()],
       role = json['role'] as String?,
-      events = {
-        for (final e in (json['events'] as Map? ?? const {}).entries)
-          e.key as String: (e.value as Map).cast<String, Object?>(),
-      };
+      events = _events(json['events']);
 
   /// The class's wire name, `package:name`.
   final String nodeClass;
@@ -44,6 +41,11 @@ final class CatalogEntry {
   String? reports(String event) => events[event]?['reports'] as String?;
 }
 
+Map<String, Map<String, Object?>> _events(Object? json) => {
+  for (final e in (json as Map? ?? const {}).entries)
+    e.key as String: (e.value as Map).cast<String, Object?>(),
+};
+
 /// The catalog an application shows a run with. An application extends it
 /// with [withEntry].
 final class Catalog {
@@ -52,6 +54,7 @@ final class Catalog {
     this.degraded,
     this.unsupported,
     this.common,
+    this.commonEvents,
     this.degradeWithChildren,
     this.degradeLeaf,
   );
@@ -74,6 +77,7 @@ final class Catalog {
           e.key as String: (e.value as Map).cast<String, String>(),
       },
       [...(json['common'] as List).cast<String>()],
+      _events(json['common-events']),
       degrade['with-children'] as String,
       degrade['leaf'] as String,
     );
@@ -95,17 +99,35 @@ final class Catalog {
   /// Props every class has.
   final List<String> common;
 
+  /// The events every class but `window` has, as [CatalogEntry.events].
+  final Map<String, Map<String, Object?>> commonEvents;
+
   /// The widget of a class the catalog lacks, with and without children.
   final String degradeWithChildren;
   final String degradeLeaf;
 
   CatalogEntry? operator [](String nodeClass) => classes[nodeClass];
 
+  /// The entry [node] is shown by: that of its class, else that of the
+  /// nearest class the run says it is a kind of. Null when there is none, and
+  /// for a class shown by a rule.
+  CatalogEntry? entryOf(WireNode node) {
+    if (degraded.containsKey(node.nodeClass)) return classes[node.nodeClass];
+    for (final name in [node.nodeClass, ...node.ancestors]) {
+      if (classes[name] case final entry?) return entry;
+    }
+    return null;
+  }
+
   /// The name of the builder that shows [node].
   String widgetOf(WireNode node) =>
-      classes[node.nodeClass]?.widget ??
-      degraded[node.nodeClass] ??
-      fallback(node);
+      entryOf(node)?.widget ?? degraded[node.nodeClass] ?? fallback(node);
+
+  /// What a `WireView` is given as `capabilities`: the classes this catalog
+  /// has a widget for. A run of 1.2 tells what any other is a kind of.
+  Map<String, Object?> get capabilities => {
+    'catalog': [...classes.keys],
+  };
 
   /// The name of the builder for a class nothing is known of.
   String fallback(WireNode node) =>
@@ -122,6 +144,7 @@ final class Catalog {
     degraded,
     unsupported,
     common,
+    commonEvents,
     degradeWithChildren,
     degradeLeaf,
   );

@@ -1,4 +1,4 @@
-/// The golden sessions against a mounted `UiView`: the player drives the
+/// ui-wire's gallery sessions against a mounted `UiView`: the player drives the
 /// wire view, and after each step the widgets draw what it holds.
 @TestOn('vm')
 library;
@@ -24,6 +24,9 @@ const sessions = [
   'vocabulary',
   'selection',
 ];
+
+/// The sessions declare no assets: a placeholder stands for each picture.
+const undeclared = {'ui-protocol:image', 'ui-protocol:icon'};
 
 /// The session says what the user does. A widget that asks for something by
 /// itself, as a list does for rows it lacks, is not heard.
@@ -65,7 +68,8 @@ class WidgetHarness extends WireViewHarness {
     // A builder that throws is caught, and a placeholder takes its place.
     for (final e in find.byType(UnknownNode).evaluate()) {
       final nodeClass = (e.widget as UnknownNode).nodeClass;
-      if (Catalog.standard.classes.containsKey(nodeClass)) {
+      if (Catalog.standard.classes.containsKey(nodeClass) &&
+          !undeclared.contains(nodeClass)) {
         throw StateError('$nodeClass was not built');
       }
     }
@@ -129,9 +133,10 @@ int treeChanges(Map<String, Object?> script) => [
 
 void main() {
   for (final name in sessions) {
-    testWidgets('golden $name', (tester) async {
+    testWidgets('gallery $name', (tester) async {
       final script = jsonDecode(
-        File('../ui_wire/test/golden/$name.json').readAsStringSync(),
+        File('../ui_wire/test/conformance/gallery/$name.json')
+            .readAsStringSync(),
       ) as Map<String, Object?>;
       final harness = WidgetHarness(
         (script['setup'] as Map).cast<String, Object?>(),

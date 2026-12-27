@@ -1,7 +1,38 @@
 import 'dart:convert';
 
 import 'package:test/test.dart';
+import 'package:ui_wire/conformance_scripts.dart';
 import 'package:ui_wire/ui_wire.dart';
+
+/// A name as Lisp has it: upper case, but for what follows a `|`.
+String lispName(String name) =>
+    name.startsWith('|') ? name.substring(1) : name.toUpperCase();
+
+/// A datum as `values.json` describes it.
+Object? describe(Object? v) => switch (v) {
+  null => ['nil'],
+  true => ['true'],
+  final String s => ['string', s],
+  final int n => ['integer', '$n'],
+  final BigInt n => ['integer', '$n'],
+  final double n => ['float', '$n'],
+  Ratio(:final numerator, :final denominator) => [
+    'ratio',
+    describe(numerator),
+    describe(denominator),
+  ],
+  Kw(:final name) => ['keyword', lispName(name)],
+  Sym(:final package, :final name) => [
+    'symbol',
+    package == '#' ? null : lispName(package),
+    lispName(name),
+  ],
+  Char(:final value) => ['character', value],
+  final List<Object?> l => ['list', for (final x in l) describe(x)],
+  Vec(:final items) => ['vector', for (final x in items) describe(x)],
+  Cons(:final car, :final cdr) => ['cons', describe(car), describe(cdr)],
+  _ => throw ArgumentError('$v'),
+};
 
 void main() {
   // Datum, and its JSON text.
@@ -32,7 +63,7 @@ void main() {
       BigInt.parse('-123456789012345678901234567890'),
       r'{"$int":"-123456789012345678901234567890"}',
     ),
-    (<Object?>[], '[]'),
+    (const Vec([]), r'{"$vec":[]}'),
   ];
 
   test('every vector is written as its text and read back', () {
@@ -44,6 +75,64 @@ void main() {
         reason: text,
       );
     }
+  });
+
+  group('the vectors of ui-wire', () {
+    final suite = jsonDecode(valuesJson) as Map<String, Object?>;
+    List<Map<String, Object?>> rows(String name) => [
+      for (final row in suite[name] as List)
+        (row as Map).cast<String, Object?>(),
+    ];
+    // An end in a browser has one kind of number: 2.0 is 2 there.
+    Object? is_(Map<String, Object?> row) => switch (row['is']) {
+      ['float', final String s] when identical(1, 1.0) => describe(
+        double.parse(s),
+      ),
+      final other => other,
+    };
+
+    test('both: read as what they are, and written again', () {
+      expect(rows('both'), hasLength(greaterThan(40)));
+      for (final row in rows('both')) {
+        final json = jsonDecode(row['json'] as String);
+        final datum = decodeValue(json);
+        expect(describe(datum), is_(row), reason: '${row['json']}');
+        expect(encodeValue(datum), json, reason: '${row['json']}');
+      }
+    });
+
+    test('read: taken, and written in another form', () {
+      for (final row in rows('read')) {
+        final datum = decodeValue(jsonDecode(row['json'] as String));
+        expect(describe(datum), is_(row), reason: '${row['json']}');
+        expect(
+          describe(decodeValue(encodeValue(datum))),
+          is_(row),
+          reason: '${row['json']}',
+        );
+      }
+    });
+
+    test('refused: malformed', () {
+      for (final row in rows('refused')) {
+        // This end looks no symbol up: a class of a package it does not know
+        // is refused where a message names it (see message_test).
+        if (row['reason'] == 'unknown-symbol') continue;
+        expect(row['reason'], 'malformed');
+        expect(
+          () => decodeValue(jsonDecode(row['json'] as String)),
+          throwsA(isA<WireDecodeError>()),
+          reason: '${row['json']}',
+        );
+      }
+    });
+  });
+
+  test('the empty list is NIL both ways', () {
+    expect(decodeValue(<Object?>[]), isNull);
+    expect(encodeValue(<Object?>[]), isNull);
+    expect(wireEquals(<Object?>[], null), isTrue);
+    expect(wireHash(<Object?>[]), wireHash(null));
   });
 
   test('false is NIL both ways', () {

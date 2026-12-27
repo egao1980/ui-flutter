@@ -1,5 +1,5 @@
-/// The golden sessions: the gallery of ui-protocol, recorded in Lisp by
-/// `(ui-flutter:write-golden-sessions)`, against the Dart view end.
+/// The gallery sessions of ui-wire: the programs of ui-protocol's gallery run
+/// with their scripts, against the Dart view end.
 @TestOn('vm')
 library;
 
@@ -23,19 +23,19 @@ const sessions = [
 ];
 
 Map<String, Object?> session(String name) =>
-    jsonDecode(File('test/golden/$name.json').readAsStringSync())
+    jsonDecode(File('test/conformance/gallery/$name.json').readAsStringSync())
         as Map<String, Object?>;
 
 void main() {
   test('the directory holds the ten sessions and nothing else', () {
     expect([
-      for (final f in Directory('test/golden').listSync())
+      for (final f in Directory('test/conformance/gallery').listSync())
         f.uri.pathSegments.last,
     ], unorderedEquals([for (final name in sessions) '$name.json']));
   });
 
   for (final name in sessions) {
-    test('golden $name', () {
+    test('gallery $name', () {
       final script = session(name);
       final steps = script['steps'] as List;
       // The two states of the end are what makes a session worth playing.

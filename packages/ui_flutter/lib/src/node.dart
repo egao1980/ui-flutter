@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:ui_wire/ui_wire.dart';
 
+import 'drag.dart';
 import 'services.dart';
 import 'store.dart';
 
@@ -94,8 +95,9 @@ class NodeContext {
     () => NodeWidget(n.handle, key: ValueKey<int>(n.handle)),
   );
 
-  /// The catalog's widget name of a node, or null for a class it lacks.
-  String? widgetNameOf(WireNode n) => store.catalog[n.nodeClass]?.widget;
+  /// The catalog's widget name of a node, or null when the catalog has
+  /// neither its class nor one the run says it is a kind of.
+  String? widgetNameOf(WireNode n) => store.catalog.entryOf(n)?.widget;
 
   /// Whether the run handles [event] here.
   bool handles(String event) => store.handles(node, event);
@@ -185,6 +187,7 @@ class _NodeWidgetState extends State<NodeWidget> {
 
 /// What every node may say, around the widget of its class.
 Widget _common(NodeContext c, Widget built) {
+  built = dragAndDrop(c, built);
   if (c.flag('busy')) built = _Busy(child: built);
   if (c.flag('context-menu')) built = _ContextMenu(c, child: built);
   if (c.text('tooltip') case final tip?) {
@@ -285,6 +288,10 @@ class _ContextMenuState extends State<_ContextMenu> {
     ),
   );
 }
+
+/// What stands for a leaf the view cannot show: its text, or its class.
+Widget placeholderBuilder(NodeContext c) =>
+    UnknownNode(c.node.nodeClass, text: c.text('alt') ?? c.text('label'));
 
 /// What stands for a node the view cannot show.
 class UnknownNode extends StatelessWidget {
