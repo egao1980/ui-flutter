@@ -18,6 +18,8 @@ Tests: `flutter test`.
 
 `(asdf:test-system "ui-flutter")` with `UI_FLUTTER_LIVE=1` starts the runs, the shell and these tests by itself (see the [README](../README.md#tests)). By hand:
 
+`integration_test/pictures_and_drag_test.dart` shows a declared picture, a drag with a mouse and one with the keys in a real window; `tests/live-test.lisp` gives it its runs. `desktop.yml` films it with `-f film=drag`.
+
 `integration_test/live_run_test.dart` drives a debug build of the desktop shell with `WidgetTester` gestures and waits for what a Lisp run answers. Start two runs of the demo project `harness/ui-flutter` of [cl-stack-demos](https://github.com/egao1980/cl-stack-demos) (after `cl-repo sync`; `cl-repo.cmd` on Windows), each in its own terminal and on a free port:
 
 ```
