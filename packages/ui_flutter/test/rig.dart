@@ -19,7 +19,10 @@ class Rig {
     final (ours, theirs) = MemoryChannel.pair();
     suite = ours;
     final cat = catalog ?? Catalog.standard;
-    view = WireView(reportedProp: cat.reportedProp);
+    view = WireView(
+      capabilities: cat.capabilities,
+      reportedProp: cat.reportedProp,
+    );
     store = UiStore(view, catalog: cat);
     view.connect(theirs);
   }
@@ -60,6 +63,9 @@ class Rig {
     List<Object?> keys = const [],
     List<Object?>? rules,
     bool mount = true,
+    int minor = 0,
+    List<Object?>? assets,
+    List<Object?>? classes,
   }) async {
     if (mount) {
       await tester.pumpWidget(
@@ -68,22 +74,26 @@ class Rig {
         ),
       );
     }
-    await send({
-      'type': 'welcome',
-      'version': [1, 0],
-      'run': 'r1',
-      'view': 1,
-      'class': 'full',
-      'commit': 1,
-    });
-    await tree(ops, keys: keys, rules: rules);
+    await welcome(minor: minor, assets: assets);
+    await tree(ops, keys: keys, rules: rules, classes: classes);
     await tester.pump(const Duration(milliseconds: 200));
   }
+
+  Future<void> welcome({int minor = 0, List<Object?>? assets}) => send({
+    'type': 'welcome',
+    'version': [1, minor],
+    'run': 'r1',
+    'view': 1,
+    'class': 'full',
+    'commit': 1,
+    'assets': ?assets,
+  });
 
   Future<void> tree(
     List<Object?> ops, {
     List<Object?> keys = const [],
     List<Object?>? rules,
+    List<Object?>? classes,
   }) async {
     commit++;
     await send({
@@ -94,6 +104,7 @@ class Rig {
       'ops': ops,
       'keys': keys,
       'rules': ?rules,
+      'classes': ?classes,
     });
   }
 
@@ -121,6 +132,14 @@ class Rig {
       {'id': id, 'status': status, 'text': ?text},
     ],
   });
+
+  /// A new channel, on which the view says hello.
+  Future<void> connect() async {
+    final (ours, theirs) = MemoryChannel.pair();
+    suite = ours;
+    view.connect(theirs);
+    await tester.pump();
+  }
 
   /// Drops the channel, as a network would.
   Future<void> drop() async {

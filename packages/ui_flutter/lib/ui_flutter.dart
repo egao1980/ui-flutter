@@ -1,6 +1,7 @@
 /// A ui-protocol run shown with Flutter's own widgets.
 library;
 
+export 'src/assets.dart' show loadAsset, maxAssetBytes, assetTimeout;
 export 'src/builders.dart' show standardBuilders, formFields;
 export 'src/catalog.dart';
 export 'src/closed_words.dart';

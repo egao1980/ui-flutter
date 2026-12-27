@@ -1,6 +1,6 @@
 # ui_wire
 
-The view end of [ui-wire](https://github.com/egao1980/ui-wire) 1.1 in Dart: what a view outside the Lisp image does with the messages of a run. Pure Dart, no Flutter, no pub.dev package at run time. Not published (`publish_to: none`).
+The view end of [ui-wire](https://github.com/egao1980/ui-wire) in Dart, wire version 1.2: what a view outside the Lisp image does with the messages of a run. Pure Dart, no Flutter, no pub.dev package at run time. Not published (`publish_to: none`).
 
 | Library | Holds |
 |---------|-------|
@@ -9,7 +9,8 @@ The view end of [ui-wire](https://github.com/egao1980/ui-wire) 1.1 in Dart: what
 | `admission.dart` | what the view does with a message in a state; the rows are generated from `protocol.json` |
 | `channel.dart` | `WireChannel`, `MemoryChannel`, `BufferedChannel` |
 | `ws.dart` | `connectWebSocket(uri)`: `dart:io` on the VM and on desktop, the browser's `WebSocket` on the web. The handshake may take `timeout` (`handshakeTimeout`, 10 s); after it the connection is let go and a late answer opens nothing. A redirect is an error |
-| `view.dart` | `WireView`: tree, frames, events, the outbox, the return, a new run |
+| `assets.dart` | `isAssetUrl`: which addresses of a welcome's `assets` count |
+| `view.dart` | `WireView`: tree, frames, events, the outbox, the return, a new run; `assets`, the ancestors of a class, `drop` |
 | `conformance.dart` | the player for ui-wire's `view/*.json` scripts, `ConformanceHarness`, `WireViewHarness` |
 | `conformance_server.dart` | `ConformanceServer`, `serveConformance`: the view end behind a line protocol, for the player in Lisp. The process is `bin/conformance_harness.dart`; the protocol is in the [README of the repository](../../README.md#the-conformance-harness) |
 
@@ -22,6 +23,8 @@ view.connect(channel);
 // the user typed:
 view.fire(['window', 'name'], 'change', ['Ada']);
 ```
+
+`capabilities: {'catalog': [...]}` names the classes the view knows, so the run tells the ancestors of the others (`WireNode.isA`). `drop(source, target, payload)` fires a drop that names the dragged node. On a channel of 1.0 or 1.1 the keys of 1.2 are neither sent nor read.
 
 ## Platforms
 
@@ -40,6 +43,6 @@ dart test -p chrome               # Chrome, JavaScript
 dart test -p chrome -c dart2wasm  # Chrome, WebAssembly
 ```
 
-`test/conformance/` is a copy of ui-wire's `tests/conformance/protocol.json` and `view/`, with `MANIFEST.sha256` naming the commit it was taken from. After a new copy: `dart run tool/gen_admission.dart`, then `dart format .`. It writes `lib/src/admission.g.dart` and `lib/src/conformance_scripts.g.dart` (the scripts as constants, for the browser, which has no files). `test/data_test.dart` holds both against the files.
+`test/conformance/` is a copy of ui-wire's `tests/conformance/`: `protocol.json`, `values.json`, `view/`, `1.2/view/` and `gallery/`, with `MANIFEST.sha256` naming the commit it was taken from. After a new copy: `dart run tool/gen_admission.dart`, then `dart format .`. It writes `lib/src/admission.g.dart` and `lib/src/conformance_scripts.g.dart` (the scripts and the values as constants, for the browser, which has no files). `test/data_test.dart` holds both against the files.
 
-`test/golden/` holds the golden sessions, recorded in Lisp; `test/golden_test.dart` plays them. They are never edited by hand: see [Golden sessions](../../README.md#golden-sessions). Their `setup` has `reported`, rows of a class, an event and the prop the event reports.
+`gallery/` holds the programs of ui-protocol's gallery run with their scripts, recorded by ui-wire; `test/gallery_test.dart` plays them. They are never edited by hand. Their `setup` has `reported`, rows of a class, an event and the prop the event reports.

@@ -1,11 +1,13 @@
 /// The view end of the wire: what a view does, with no call into the run
-/// (ui-wire 1.0, "The view end", rules 1 to 10; pairing, 1.1).
+/// (ui-wire 1.0, "The view end", rules 1 to 10; pairing, 1.1; classes, assets
+/// and the source of a drop, 1.2).
 library;
 
 import 'dart:collection';
 import 'dart:convert';
 
 import 'admission.dart';
+import 'assets.dart';
 import 'channel.dart';
 import 'messages.dart';
 import 'values.dart';
@@ -30,6 +32,14 @@ final class WireNode {
 
   /// The class's wire name, `package:name`.
   final String nodeClass;
+
+  /// The classes above [nodeClass], nearest first, when the run told them:
+  /// it does so for a class this view did not say it knows (1.2).
+  List<String> ancestors = const [];
+
+  /// Whether the node is of the class [name], or of one below it as far as
+  /// the run told.
+  bool isA(String name) => nodeClass == name || ancestors.contains(name);
 
   /// The key the frame that created the node gave it.
   Object? key;
@@ -63,7 +73,10 @@ class _Event {
     this.keyPath,
     this.nodeClass,
     this.prop,
-  );
+    WireNode? source,
+  ) : source = source?.handle,
+      sourcePath = source?.keyPath,
+      sourceClass = source?.nodeClass;
   final int id;
   int? commit;
   int handle;
@@ -74,13 +87,19 @@ class _Event {
   final String? prop;
   bool queued = false;
 
-  Map<String, Object?> toJson() => encodeEvent(
+  /// The node a drop drags.
+  int? source;
+  final List<Object?>? sourcePath;
+  final String? sourceClass;
+
+  Map<String, Object?> toJson({required bool withSource}) => encodeEvent(
     id: id,
     commit: commit,
     handle: handle,
     event: event,
     payload: payload,
     queued: queued,
+    source: withSource ? source : null,
   );
 }
 
@@ -100,6 +119,7 @@ class WireView {
     this._pairing,
     List<int> versions = const [1],
     this.capabilities,
+    int? minor,
     Map<String, String> reports = const {},
     this.reportedProp,
     this.packages = defaultPackages,
@@ -108,6 +128,7 @@ class WireView {
     List<List<String?>>? admissionRows,
   }) : _viewId = id,
        _versions = List.of(versions),
+       minor = minor ?? wireVersion[1],
        _reports = Map.of(reports),
        _rows = admissionRows;
 
@@ -141,7 +162,13 @@ class WireView {
   /// `welcome`, or null: no pairing, or no end.
   int? get credentialLife => _credentialLife;
 
-  /// Sent in `hello` as it is: names to wire data.
+  /// The minor this view says it speaks: all this library knows, unless an
+  /// earlier one was asked for.
+  final int minor;
+
+  /// Sent in `hello` as it is: names to wire data. `catalog`, the wire names
+  /// of the classes the view has widgets for, has a run of 1.2 tell what any
+  /// other class is a kind of.
   final Map<String, Object?>? capabilities;
 
   /// The prop an event of a node class reports, when the table given as
@@ -177,6 +204,8 @@ class WireView {
   final Map<int, WireNode> _nodes = {};
   final List<WireNode> _roots = [];
   List<OfflineRule> _rules = const [];
+  Map<String, String> _assets = const {};
+  final Map<String, List<String>> _ancestors = {};
 
   int _lastId = 0;
   final List<_Event> _sent = [];
@@ -240,6 +269,13 @@ class WireView {
     return found;
   }
 
+  /// The assets the run declares, name to URL: those of the last `welcome`
+  /// whose URL [isAssetUrl] accepts. A name that is not here has no URL.
+  Map<String, String> get assets => Map.unmodifiable(_assets);
+
+  /// Whether the run speaks 1.2 on this channel.
+  bool get _speaks2 => minor >= 2 && (_version?[1] ?? 0) >= 2;
+
   /// The offline table the run sent last.
   List<OfflineRule> get rules => List.unmodifiable(_rules);
 
@@ -281,6 +317,13 @@ class WireView {
     'outbox': outbox,
     'results': [for (final r in _results) r.toJson()],
     'rules': [for (final r in _rules) r.toJson()],
+    'assets': [
+      for (final e in _assets.entries) [e.key, e.value],
+    ],
+    'classes': [
+      for (final e in _ancestors.entries)
+        if (_nodes.values.any((n) => n.nodeClass == e.key)) [e.key, e.value],
+    ],
     'tree': [for (final n in _roots) _nodeJson(n)],
   };
 
@@ -349,7 +392,7 @@ class WireView {
               for (final e in capabilities!.entries)
                 e.key: encodeValue(e.value),
             },
-      'minor': wireVersion[1],
+      'minor': minor,
       'pairing': code,
     });
   }
@@ -405,6 +448,7 @@ class WireView {
       text,
       packages: packages,
       maxSize: maxMessageSize,
+      minor: _speaks2 ? 2 : 1,
     );
     final (what, of) = switch (inbound) {
       MalformedInbound() => ('malformed', null),
@@ -461,6 +505,12 @@ class WireView {
 
   void _onWelcome(WireMessage m) {
     _version = (m['version'] as List).cast<int>();
+    _assets = {
+      if (_speaks2)
+        for (final (name, url)
+            in (m['assets'] as List? ?? const []).cast<(String, String)>())
+          if (isAssetUrl(url)) name: url,
+    };
     _pairing = null;
     if (_askedToPair) {
       _token = m['credential'] as String?;
@@ -490,14 +540,20 @@ class WireView {
         h: k,
     };
 
+    final classes = m['classes'] as Map<String, List<String>>? ?? const {};
+
     if (kind == 'tree') {
       if (!_fits(ops, const {})) return _malformed();
+      _ancestors
+        ..clear()
+        ..addAll(classes);
       _applyTree(ops, keys, seen);
       _rules = m.has('rules')
           ? (m['rules'] as List).cast<OfflineRule>()
           : const [];
     } else if (kind == 'end') {
       if (from == _commit && _fits(ops, _nodes.keys.toSet())) {
+        _ancestors.addAll(classes);
         _applyOps(ops, keys, seen);
       } else {
         _nodes.clear();
@@ -512,6 +568,7 @@ class WireView {
       final mine = _commit;
       if (mine != null && from == mine) {
         if (!_fits(ops, _nodes.keys.toSet())) return _malformed();
+        _ancestors.addAll(classes);
         _applyOps(ops, keys, seen);
         if (m.has('rules')) _rules = (m['rules'] as List).cast<OfflineRule>();
       } else if (mine != null && commit <= mine) {
@@ -603,7 +660,8 @@ class WireView {
       switch (op) {
         case CreateOp(:final handle, :final nodeClass, :final props):
           final n = WireNode(handle, nodeClass, Map.of(props))
-            ..key = keys[handle];
+            ..key = keys[handle]
+            ..ancestors = _ancestors[nodeClass] ?? const [];
           _nodes[handle] = n;
           _touched.add(handle);
         case SetOp(:final handle, :final prop, :final value):
@@ -664,8 +722,13 @@ class WireView {
       final kept = <_Event>[];
       for (final e in _outbox) {
         final n = nodeAt(e.keyPath);
-        if (n != null && n.nodeClass == e.nodeClass) {
+        final path = e.sourcePath;
+        final source = path == null ? null : nodeAt(path);
+        if (n != null &&
+            n.nodeClass == e.nodeClass &&
+            source?.nodeClass == e.sourceClass) {
           e.handle = n.handle;
+          e.source = source?.handle;
           e.commit = null;
           kept.add(e);
           _report(e, n);
@@ -698,7 +761,7 @@ class WireView {
       }
       final all = [..._sent, ..._outbox];
       if (_send('events', {
-        'events': [for (final e in all) e.toJson()],
+        'events': [for (final e in all) e.toJson(withSource: _speaks2)],
       })) {
         for (final e in _outbox) {
           _remember(e);
@@ -748,8 +811,15 @@ class WireView {
 
   // ---- what the user does ----
 
-  String? _reported(String nodeClass, String event) =>
-      _reports[event] ?? reportedProp?.call(nodeClass, event);
+  String? _reported(WireNode n, String event) {
+    final said = _reports[event];
+    if (said != null) return said;
+    for (final name in [n.nodeClass, ...n.ancestors]) {
+      final prop = reportedProp?.call(name, event);
+      if (prop != null) return prop;
+    }
+    return null;
+  }
 
   void _report(_Event e, WireNode n) {
     final prop = e.prop;
@@ -784,13 +854,31 @@ class WireView {
     return fireNode(n, event, payload);
   }
 
+  /// The user drops the node at [sourcePath] on the one at [targetPath]: the
+  /// event `drop` with [payload], the source's `drag`, then the position
+  /// (`before`, `after` or `on`) and the key of the child it refers to. A run
+  /// of 1.2 is told the source. Throws as [fire] does, for either node.
+  FireOutcome drop(
+    List<Object?> sourcePath,
+    List<Object?> targetPath,
+    List<Object?> payload,
+  ) {
+    final source = nodeAt(sourcePath);
+    if (source == null) throw WireError('missing', 'no node at $sourcePath');
+    final target = nodeAt(targetPath);
+    if (target == null) throw WireError('missing', 'no node at $targetPath');
+    return fireNode(target, 'drop', payload, source);
+  }
+
   /// [fire] for a node of this view's tree, for a renderer that holds the
-  /// node (a key path is ambiguous among siblings with no key). Throws
-  /// [WireError] `missing` when the node is no longer in the tree.
+  /// node (a key path is ambiguous among siblings with no key). [source] is
+  /// the node of this tree that a drop drags. Throws [WireError] `missing`
+  /// when either is no longer in the tree.
   FireOutcome fireNode(
     WireNode n,
     String event, [
     List<Object?> payload = const [],
+    WireNode? source,
   ]) {
     if (_link == WireLink.detached) {
       throw WireError('detached', 'the view is detached');
@@ -798,9 +886,12 @@ class WireView {
     if (!identical(_nodes[n.handle], n)) {
       throw WireError('missing', 'node ${n.handle} is not in the tree');
     }
+    if (source != null && !identical(_nodes[source.handle], source)) {
+      throw WireError('missing', 'node ${source.handle} is not in the tree');
+    }
     final ch = _channel;
     if (_link == WireLink.connected && (ch == null || !ch.isOpen)) _goAway();
-    final prop = _reported(n.nodeClass, event);
+    final prop = _reported(n, event);
     if (_link == WireLink.connected) {
       final e = _Event(
         _lastId + 1,
@@ -811,9 +902,10 @@ class WireView {
         n.keyPath,
         n.nodeClass,
         prop,
+        source,
       );
       if (_send('events', {
-        'events': [e.toJson()],
+        'events': [e.toJson(withSource: _speaks2)],
       })) {
         _lastId = e.id;
         _sent.add(e);
@@ -840,6 +932,7 @@ class WireView {
       n.keyPath,
       n.nodeClass,
       prop,
+      source,
     );
     _outbox.add(e);
     _report(e, n);
@@ -855,7 +948,7 @@ class WireView {
     }
     if (_link == WireLink.connected) {
       _send('events', {
-        'events': [e.toJson()],
+        'events': [e.toJson(withSource: _speaks2)],
       });
     }
   }

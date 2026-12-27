@@ -219,7 +219,7 @@
 (deftest a-process-that-dies-is-the-failure-of-that-step
   (with-stand-in (command "harness" "die")
     (ufl:with-harness-process (process :command command)
-      (let* ((report (conf:run-conformance-script (copied-script "hello")
+      (let* ((report (conf:run-conformance-script (copied-file "view/hello.json")
                                                   :harness (ufl:make-dart-harness process)))
              (failures (conf:conformance-report-failures report)))
         (ok (not (conf:conformance-report-passed-p report)))
@@ -449,24 +449,28 @@
     (ufl:with-harness-process (process :dart dart)
       (check-releases process))))
 
+(defun ok-against-dart (process name script)
+  "Play SCRIPT, a decoded one, against the view of PROCESS."
+  (let ((report (conf:run-conformance-script
+                 script :harness (ufl:make-dart-harness process
+                                                        :setup (member-of script "setup")))))
+    (ok (conf:conformance-report-passed-p report)
+        (format nil "~A: ~S" name (conf:conformance-report-failures report)))))
+
 (deftest the-view-scripts-against-the-dart-end
   (with-toolchain (dart)
     (ufl:with-harness-process (process :dart dart)
-      (dolist (name *view-scripts*)
-        (let* ((script (file-json (copied-script name)))
-               (report (conf:run-conformance-script
-                        script
-                        :harness (ufl:make-dart-harness process
-                                                        :setup (member-of script "setup")))))
-          (ok (conf:conformance-report-passed-p report)
-              (format nil "~A: ~S" name (conf:conformance-report-failures report)))))
+      (loop for (directory names) in `(("view" ,*view-scripts*) ("1.2/view" ,*view-scripts-1.2*))
+            do (dolist (name names)
+                 (let ((path (format nil "~A/~A.json" directory name)))
+                   (ok-against-dart process path (file-json (copied-file path))))))
       (ok (ufl:harness-process-alive-p process) "one process played them all"))))
 
 (deftest the-player-sees-what-the-dart-end-does
   ;; hello.json with an ack expected where the view owes none: it fails there, nothing came.
   (with-toolchain (dart)
     (ufl:with-harness-process (process :dart dart)
-      (let* ((script (file-json (copied-script "hello")))
+      (let* ((script (file-json (copied-file "view/hello.json")))
              (steps (items (member-of script "steps")))
              (wrong (list (cons "name" "hello") (cons "end" "view")
                           (cons "steps"
@@ -481,18 +485,9 @@
         (ok (eql 1 (getf failure :step)))
         (ok (null (getf failure :got)))))))
 
-(deftest the-golden-sessions-against-the-dart-end
+(deftest the-gallery-sessions-against-the-dart-end
   ;; With their state steps: the Dart view takes the setup's reported, per class.
   (with-toolchain (dart)
-    (ok (every (lambda (name) (probe-file (ufl:golden-session-pathname name))) *golden-names*)
-        "every golden session is in the repository")
     (ufl:with-harness-process (process :dart dart)
-      (dolist (name *golden-names*)
-        (when (probe-file (ufl:golden-session-pathname name))
-          (let* ((session (committed-session name))
-                 (report (conf:run-conformance-script
-                          session
-                          :harness (ufl:make-dart-harness process
-                                                          :setup (member-of session "setup")))))
-            (ok (conf:conformance-report-passed-p report)
-                (format nil "~(~S~): ~S" name (conf:conformance-report-failures report)))))))))
+      (dolist (name *gallery-names*)
+        (ok-against-dart process name (gallery-session name))))))

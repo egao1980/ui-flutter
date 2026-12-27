@@ -1,11 +1,11 @@
 {
   "name": "browser",
   "end": "view",
-  "about": "A program of ui-protocol's gallery run with its script, recorded in Lisp by ui-flutter. Do not edit.",
+  "about": "A program of ui-protocol's gallery run with its script, recorded by ui-wire/sessions. Do not edit.",
   "setup": {"reported":[["ui-protocol:details","toggle","open"],["ui-protocol:tabs","select","active"]]},
   "steps": [
     {"expect":{"type":"hello","versions":[1]}},
-    {"send":{"class":"full","commit":1,"run":"golden","type":"welcome","version":[1,0],"view":1}},
+    {"send":{"class":"full","commit":1,"run":"gallery","type":"welcome","version":[1,0],"view":1}},
     {"send":{"commit":1,"keys":[[1,"main"],[2,"tabs"],[3,"people"],[4,"more"],[5,"hidden"],[6,"picked"]],"kind":"tree","ops":[["create",1,"ui-protocol:window",["title","Browser","width",null,"height",null,"min-width",null,"min-height",null,"resizable",true,"on-close",null,"on-resize",null,"on-focus",null,"on-drop",null,"enabled",true,"visible",true,"a11y",null]],["create",2,"ui-protocol:tabs",["tabs",[{"$cons":["people","People"]},{"$cons":["about","About"]}],"active","people","on-select",{"$kw":"tab"},"enabled",true,"visible",true,"a11y",null]],["create",3,"ui-protocol:table",["columns",[[{"$kw":"header"},"Name",{"$kw":"name"},"name",{"$kw":"sortable"},true,{"$kw":"align"},null],[{"$kw":"header"},"Age",{"$kw":"name"},"age",{"$kw":"sortable"},true,{"$kw":"align"},null]],"rows",[[0,"Ada","36"],[1,"Bob","25"]],"sort",null,"page",1,"page-size",2,"page-count",2,"caption","People","empty","No rows","on-sort",{"$kw":"sort"},"on-page",{"$kw":"page"},"on-activate",{"$kw":"pick"},"enabled",true,"visible",true,"a11y",null]],["insert",2,3,0],["insert",1,2,0],["create",4,"ui-protocol:details",["summary","More","open",null,"on-toggle",{"$kw":"open"},"enabled",true,"visible",true,"a11y",null]],["create",5,"ui-protocol:text",["string","Hidden text","enabled",true,"visible",true,"a11y",null]],["insert",4,5,0],["insert",1,4,1],["create",6,"ui-protocol:text",["string","Picked: nobody","enabled",true,"visible",true,"a11y",null]],["insert",1,6,2],["insert",0,1,0]],"rules":[{"event":"select","handle":2,"offline":"queue"},{"event":"sort","handle":3,"offline":"queue"},{"event":"page","handle":3,"offline":"queue"},{"event":"activate","handle":3,"offline":"queue"},{"event":"toggle","handle":4,"offline":"queue"}],"seen":0,"type":"frame"}},
     {"expect":{"commit":1,"results":0,"type":"ack"}},
     {"do":"fire","event":"sort","path":["main","tabs","people"],"payload":["-age"]},

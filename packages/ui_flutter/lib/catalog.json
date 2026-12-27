@@ -1,18 +1,16 @@
 {
-  "about": "From a node class of ui-protocol to the Flutter widget that shows it: the props the widget reads, those it knows and leaves alone (ignored), the events it fires with the gesture and the prop each reports, and the role ui-protocol gives the class. degraded: classes shown by a rule. degrade: the rule for a class that is in neither. unsupported: by class, mapped or degraded, the handlers of a run that nothing in this view fires, each with the reason; a handler is never in ignored. Held against the golden sessions by the Lisp suite of ui-flutter.",
+  "about": "From a node class of ui-protocol to the Flutter widget that shows it: the props the widget reads, those it knows and leaves alone (ignored), the events it fires with the gesture and the prop each reports, and the role ui-protocol gives the class. degraded: classes shown by a rule. degrade: the rule for a class that is in neither. unsupported: by class, mapped or degraded, the handlers of a run that nothing in this view fires, each with the reason; a handler is never in ignored. common, common-events: what every class but window has. Held against ui-wire's gallery sessions by the Lisp suite of ui-flutter.",
   "vocabulary": "ui-protocol 0.9.2",
-  "common": ["enabled", "visible", "a11y", "tooltip", "context-menu", "busy"],
+  "common": ["enabled", "visible", "a11y", "tooltip", "context-menu", "busy", "drag"],
+  "common-events": {"drop": {"gesture": "drag-and-drop"}},
   "degrade": {"with-children": "stack", "leaf": "placeholder"},
   "degraded": {
     "ui-protocol:drawing-view": "placeholder",
-    "ui-protocol:image": "placeholder",
-    "ui-protocol:icon": "placeholder",
     "ui-protocol:status-bar": "stack",
     "ui-protocol:tray": "nothing"
   },
   "unsupported": {
     "ui-protocol:tray": {"on-click": "A tray is not shown, so there is nothing to click."},
-    "ui-protocol:tree-item": {"on-drop": "The view has no drag and drop: a row cannot be picked up."},
     "ui-protocol:window": {"on-drop": "The view does not take files dropped on the window from the desktop."}
   },
   "classes": {
@@ -47,6 +45,8 @@
     "ui-protocol:file-chooser": {"widget": "file-chooser", "role": "dialog", "props": ["mode", "title", "filters", "multiple", "directory"], "events": {"choose": {"gesture": "file-dialog"}, "cancel": {"gesture": "tap"}}, "service": "choose-files"},
     "ui-protocol:collection": {"widget": "collection", "role": "list", "props": ["total", "offset", "indices", "gap", "direction"], "events": {"range": {"gesture": "scroll"}}},
     "ui-protocol:heading": {"widget": "heading", "role": "heading", "props": ["text", "level"]},
+    "ui-protocol:image": {"widget": "image", "role": "image", "props": ["source", "alt", "width", "height"], "service": "load-asset"},
+    "ui-protocol:icon": {"widget": "icon", "role": "image", "props": ["name", "label"], "service": "load-asset"},
     "ui-protocol:separator": {"widget": "separator", "role": "separator", "props": ["orientation"]},
     "ui-protocol:progress": {"widget": "progress", "role": "progressbar", "props": ["value", "max", "label"]},
     "ui-protocol:scroll": {"widget": "scroll", "role": "group", "props": ["direction", "label"]},
@@ -57,7 +57,7 @@
     "ui-protocol:switch": {"widget": "switch", "role": "switch", "props": ["checked", "name", "label", "value", "required", "error", "read-only", "description"], "events": {"change": {"gesture": "tap", "reports": "checked"}}},
     "ui-protocol:radio-group": {"widget": "radio-group", "role": "radiogroup", "props": ["options", "legend", "name", "value", "required", "error", "read-only", "description"], "events": {"change": {"gesture": "tap", "reports": "value"}}},
     "ui-protocol:popover": {"widget": "popover", "role": "dialog", "props": ["dismiss"], "ignored": ["anchor"], "events": {"close": {"gesture": "close-control"}}},
-    "ui-protocol:option": {"widget": "option", "role": "option", "props": ["label", "description"], "ignored": ["drag"]},
+    "ui-protocol:option": {"widget": "option", "role": "option", "props": ["label", "description"]},
     "ui-protocol:listbox": {"widget": "listbox", "role": "listbox", "props": ["label", "total", "offset", "indices", "gap", "selection-mode", "selected"], "ignored": ["direction"], "events": {"select": {"gesture": "tap", "reports": "selected"}, "activate": {"gesture": "double-tap"}, "range": {"gesture": "scroll"}}},
     "ui-protocol:tree": {"widget": "tree", "role": "tree", "props": ["label", "total", "offset", "indices", "selection-mode", "selected"], "ignored": ["gap", "direction"], "events": {"select": {"gesture": "tap", "reports": "selected"}, "activate": {"gesture": "double-tap"}, "range": {"gesture": "tap"}}},
     "ui-protocol:tree-item": {"widget": "tree-item", "role": "treeitem", "props": ["label", "total", "offset", "indices", "expanded"], "ignored": ["gap", "direction"], "events": {"toggle": {"gesture": "tap", "reports": "expanded"}, "range": {"gesture": "tap"}}},

@@ -2,7 +2,7 @@
 
 ;;; The Dart suites, run from Lisp: `dart test` in packages/ui_wire and `flutter test` in
 ;;; packages/ui_flutter end with code 0, the analyzer and the formatter have nothing to say,
-;;; and the suites hold the tests of the golden sessions. Without the toolchain each test
+;;; and the suites hold the tests of the gallery sessions. Without the toolchain each test
 ;;; is skipped and says so. Packages come from the pub cache (PUB_CACHE), offline.
 
 (defparameter *suite-timeout* 900
@@ -48,9 +48,9 @@ code and the output, standard error after standard output."
 
 (deftest the-dart-files-of-the-contract
   (dolist (file '("packages/ui_wire/bin/conformance_harness.dart"
-                  "packages/ui_wire/test/golden_test.dart"
+                  "packages/ui_wire/test/gallery_test.dart"
                   "packages/ui_wire/test/conformance_harness_test.dart"
-                  "packages/ui_flutter/test/golden_widget_test.dart"))
+                  "packages/ui_flutter/test/gallery_widget_test.dart"))
     (ok (probe-file (repo-file file)) file)))
 
 (deftest ui-wire-dart
@@ -61,16 +61,16 @@ code and the output, standard error after standard output."
     (tool-ok "dart analyze is clean" (dart "packages/ui_wire/" "analyze" "--fatal-infos"))
     (tool-ok "dart test" (dart "packages/ui_wire/" "test"))))
 
-(deftest the-golden-sessions-in-dart
-  ;; One test per session, named `golden NAME`: the expanded reporter prints the names.
+(deftest the-gallery-sessions-in-dart
+  ;; One test per session, named `gallery NAME`: the expanded reporter prints the names.
   (with-toolchain (dart)
     (multiple-value-bind (code output)
         (tool-run dart "packages/ui_wire/" "test" "--reporter" "expanded" "--no-color"
-                  "test/golden_test.dart")
-      (ok (eql 0 code) (if (eql 0 code) "dart test test/golden_test.dart" (tail output)))
-      (dolist (name *golden-names*)
-        (ok (search (format nil "golden ~(~A~)" name) output)
-            (format nil "a test named golden ~(~A~) ran" name))))))
+                  "test/gallery_test.dart")
+      (ok (eql 0 code) (if (eql 0 code) "dart test test/gallery_test.dart" (tail output)))
+      (dolist (name *gallery-names*)
+        (ok (search (format nil "gallery ~A" name) output)
+            (format nil "a test named gallery ~A ran" name))))))
 
 (deftest ui-flutter-dart
   (with-toolchain (dart flutter)
@@ -90,13 +90,13 @@ code and the output, standard error after standard output."
     (tool-ok "flutter analyze is clean" (flutter "app/" "analyze"))
     (tool-ok "flutter test" (flutter "app/" "test"))))
 
-(deftest the-golden-sessions-under-the-widgets
+(deftest the-gallery-sessions-under-the-widgets
   (with-toolchain (dart flutter)
     (multiple-value-bind (code output)
         (tool-run flutter "packages/ui_flutter/" "test" "--reporter" "expanded" "--no-color"
-                  "test/golden_widget_test.dart")
+                  "test/gallery_widget_test.dart")
       (ok (eql 0 code)
-          (if (eql 0 code) "flutter test test/golden_widget_test.dart" (tail output)))
-      (dolist (name *golden-names*)
-        (ok (search (format nil "golden ~(~A~)" name) output)
-            (format nil "a test named golden ~(~A~) ran" name))))))
+          (if (eql 0 code) "flutter test test/gallery_widget_test.dart" (tail output)))
+      (dolist (name *gallery-names*)
+        (ok (search (format nil "gallery ~A" name) output)
+            (format nil "a test named gallery ~A ran" name))))))

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_flutter_shell/launch.dart';
 import 'package:ui_flutter_shell/shell.dart';
+import 'package:ui_flutter/ui_flutter.dart';
 import 'package:ui_wire/ui_wire.dart';
 
 import 'fake_run.dart';
@@ -68,7 +69,8 @@ void main() {
         'class': 'full',
         'principal': 'Ada',
         'token': 's3cret',
-        'minor': 1,
+        'minor': 2,
+        'capabilities': Catalog.standard.capabilities,
       });
       run.send(welcome);
       run.send(tree(1));

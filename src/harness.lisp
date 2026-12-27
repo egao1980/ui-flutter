@@ -23,6 +23,13 @@
 (defconstant +harness-protocol+ 1
   "The number of the line protocol the harness process says in its ready.")
 
+(defun json-object-p (tree)
+  (eq (json-protocol:json-kind tree) :object))
+
+(defun json-member (object name)
+  "The value of the member NAME of the JSON OBJECT; NIL when there is none."
+  (cdr (assoc name (json-protocol:json-members object) :test #'string=)))
+
 (defclass harness-process ()
   ((command :initarg :command :reader harness-process-command)
    (handle :initarg :handle :reader process-handle)

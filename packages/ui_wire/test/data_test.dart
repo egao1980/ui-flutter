@@ -16,10 +16,13 @@ void main() {
       protocolJson,
       File('test/conformance/protocol.json').readAsStringSync(),
     );
-    final files = Directory('test/conformance/view')
-        .listSync()
-        .whereType<File>()
-        .toList();
+    expect(valuesJson, File('test/conformance/values.json').readAsStringSync());
+    final files = [
+      for (final directory in ['view', '1.2/view'])
+        ...Directory('test/conformance/$directory')
+            .listSync()
+            .whereType<File>(),
+    ];
     expect(files.length, viewScripts.length);
     for (final f in files) {
       expect(

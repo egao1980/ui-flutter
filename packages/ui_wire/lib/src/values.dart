@@ -13,7 +13,7 @@
 /// | keyword | `{"$kw":"name"}` | [Kw] |
 /// | other symbol | `{"$sym":"package:name"}` | [Sym] |
 /// | character | `{"$char":"c"}` | [Char] |
-/// | proper list | array | [List] |
+/// | proper list | array | [List]; the empty one is `NIL` |
 /// | dotted pair | `{"$cons":[car,cdr]}` | [Cons] |
 /// | vector | `{"$vec":[…]}` | [Vec] |
 library;
@@ -80,6 +80,7 @@ final class Sym {
 }
 
 /// A Lisp ratio. Numerator and denominator are [int] or [BigInt].
+/// [Ratio.reduced] makes one in lowest terms, as Lisp has them.
 final class Ratio {
   Ratio(this.numerator, this.denominator) {
     if (!_isInteger(numerator) || !_isInteger(denominator)) {
@@ -88,6 +89,24 @@ final class Ratio {
   }
   final Object numerator;
   final Object denominator;
+
+  /// The number [n] / [d], [d] not zero: a [Ratio] in lowest terms with a
+  /// denominator above 0, or an integer when [d] divides [n].
+  static Object reduced(Object n, Object d) {
+    var a = _big(n);
+    var b = _big(d);
+    if (b.isNegative) {
+      a = -a;
+      b = -b;
+    }
+    final g = a.gcd(b);
+    a ~/= g;
+    b ~/= g;
+    return b == BigInt.one
+        ? _normalInteger(a)
+        : Ratio(_normalInteger(a), _normalInteger(b));
+  }
+
   @override
   bool operator ==(Object other) =>
       other is Ratio &&
@@ -148,6 +167,8 @@ const int _limit = 9007199254740992; // 2^53
 /// The longest `$int` an end reads (json-protocol's bound on number length).
 const int maxIntDigits = 4300;
 
+final RegExp _decimal = RegExp(r'^-?[0-9]+$');
+
 bool _isInteger(Object? x) => x is int || x is BigInt;
 BigInt _big(Object x) => x is BigInt ? x : BigInt.from(x as int);
 
@@ -162,7 +183,9 @@ Object? decodeValue(Object? json) {
     }
     return json;
   }
-  if (json is List) return [for (final x in json) decodeValue(x)];
+  if (json is List) {
+    return json.isEmpty ? null : [for (final x in json) decodeValue(x)];
+  }
   if (json is Map) {
     if (json.length != 1) {
       throw WireDecodeError('an object that is no tagged value', source: json);
@@ -175,23 +198,33 @@ Object? decodeValue(Object? json) {
       case r'$sym':
         if (body is String) return Sym.parse(body);
       case r'$int':
-        if (body is String && body.length <= maxIntDigits) {
-          final n = BigInt.tryParse(body);
-          if (n != null) return _normalInteger(n);
+        if (body is String &&
+            body.length <= maxIntDigits &&
+            _decimal.hasMatch(body)) {
+          return _normalInteger(BigInt.parse(body));
         }
       case r'$ratio':
         if (body is List && body.length == 2) {
           final n = decodeValue(body[0]);
           final d = decodeValue(body[1]);
-          if (n != null && d != null && _isInteger(n) && _isInteger(d)) {
-            return Ratio(n, d);
+          if (n != null &&
+              d != null &&
+              _isInteger(n) &&
+              _isInteger(d) &&
+              _big(d) != BigInt.zero) {
+            return Ratio.reduced(n, d);
           }
         }
       case r'$char':
         if (body is String && body.runes.length == 1) return Char(body);
       case r'$cons':
         if (body is List && body.length == 2) {
-          return Cons(decodeValue(body[0]), decodeValue(body[1]));
+          final car = decodeValue(body[0]);
+          return switch (decodeValue(body[1])) {
+            null => [car],
+            final List<Object?> rest => [car, ...rest],
+            final cdr => Cons(car, cdr),
+          };
         }
       case r'$vec':
         if (body is List) return Vec([for (final x in body) decodeValue(x)]);
@@ -229,7 +262,9 @@ Object? encodeValue(Object? datum) {
     final n = _normalInteger(datum);
     return n is int ? n : {r'$int': datum.toString()};
   }
-  if (datum is List) return [for (final x in datum) encodeValue(x)];
+  if (datum is List) {
+    return datum.isEmpty ? null : [for (final x in datum) encodeValue(x)];
+  }
   if (datum is Kw) return {r'$kw': datum.name};
   if (datum is Sym) return {r'$sym': datum.wireName};
   if (datum is Ratio) {
@@ -252,10 +287,10 @@ Object? encodeValue(Object? datum) {
 }
 
 /// Whether two data are the same wire value: lists element by element,
-/// numbers by `==`, `false` as `null`.
+/// numbers by `==`, `false` and the empty list as `null`.
 bool wireEquals(Object? a, Object? b) {
-  if (a == false) a = null;
-  if (b == false) b = null;
+  if (a == false || a is List && a.isEmpty) a = null;
+  if (b == false || b is List && b.isEmpty) b = null;
   if (a is List && b is List) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
@@ -269,7 +304,7 @@ bool wireEquals(Object? a, Object? b) {
 
 /// A hash that agrees with [wireEquals].
 int wireHash(Object? a) {
-  if (a == null || a == false) return 0;
+  if (a == null || a == false || a is List && a.isEmpty) return 0;
   if (a is List) return Object.hashAll([for (final x in a) wireHash(x)]);
   if (a is BigInt) {
     final n = _normalInteger(a);

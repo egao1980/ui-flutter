@@ -1,4 +1,4 @@
-/// Messages of wire version 1.1: the table, reading and writing.
+/// Messages of wire version 1.2: the table, reading and writing.
 library;
 
 import 'dart:convert';
@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'values.dart';
 
 /// The wire version this end speaks: `[major, minor]`.
-const List<int> wireVersion = [1, 1];
+const List<int> wireVersion = [1, 2];
 
 /// One row of the message table.
 final class MessageSpec {
@@ -47,14 +47,14 @@ const List<MessageSpec> wireMessageTypes = [
     'welcome',
     'to-view',
     ['version', 'run', 'view', 'class', 'commit'],
-    ['root', 'credential', 'expires'],
+    ['root', 'credential', 'expires', 'assets'],
   ),
   MessageSpec('refused', 'to-view', ['reason'], ['versions', 'text']),
   MessageSpec(
     'frame',
     'to-view',
     ['kind', 'commit', 'ops', 'seen'],
-    ['from', 'keys', 'rules'],
+    ['from', 'keys', 'rules', 'classes'],
   ),
   MessageSpec('results', 'to-view', ['results'], []),
   MessageSpec('link', 'to-view', ['link'], ['reason']),
@@ -89,6 +89,7 @@ const List<String> _eventKeys = [
   'payload',
   'queued',
   'saw',
+  'source',
 ];
 
 /// The text of a message: `type`, the required keys, then the optional keys
@@ -122,7 +123,8 @@ String encodeMessage(String type, [Map<String, Object?> fields = const {}]) {
   return jsonEncode(out);
 }
 
-/// One event as its JSON object. [payload] and [saw] are wire data.
+/// One event as its JSON object. [payload] is wire data, [source] the handle
+/// of the node a drop drags (1.2).
 Map<String, Object?> encodeEvent({
   required int id,
   required int handle,
@@ -130,6 +132,7 @@ Map<String, Object?> encodeEvent({
   int? commit,
   List<Object?> payload = const [],
   bool queued = false,
+  int? source,
 }) {
   final all = <String, Object?>{
     'id': id,
@@ -138,6 +141,7 @@ Map<String, Object?> encodeEvent({
     'event': event,
     'payload': payload.isEmpty ? null : encodeValue(payload),
     'queued': queued ? true : null,
+    'source': source,
   };
   return {
     for (final k in _eventKeys)
@@ -264,8 +268,15 @@ final class WireMessage extends Inbound {
 /// Reads one message. Never throws: text that cannot be used is
 /// [MalformedInbound]. [packages] are the Lisp packages a `create` may name
 /// a class of (null: any); a class of another package is malformed, as a
-/// symbol that does not exist is at a Lisp end.
-Inbound decodeMessage(String text, {Set<String>? packages, int? maxSize}) {
+/// symbol that does not exist is at a Lisp end, unless the frame tells what it
+/// is a kind of. [minor] is that of the channel's `welcome`: a key of a later
+/// minor is not read. A `welcome` says its own.
+Inbound decodeMessage(
+  String text, {
+  Set<String>? packages,
+  int? maxSize,
+  int? minor,
+}) {
   if (maxSize != null && text.length > maxSize) return MalformedInbound(text);
   final Object? json;
   try {
@@ -283,17 +294,35 @@ Inbound decodeMessage(String text, {Set<String>? packages, int? maxSize}) {
       if (json[k] == null && !(json.containsKey(k) && _nullAllowed(type, k))) {
         throw WireDecodeError('$type lacks $k');
       }
-      fields[k] = _field(type, k, json[k], packages);
+      fields[k] = _field(type, k, json[k]);
     }
+    if (fields['version'] case [_, final int said]) minor = said;
     for (final k in spec.optional) {
       if (!json.containsKey(k)) continue;
+      if (minor != null && minor < 2 && _since2.contains(k)) continue;
       final present = _presenceMatters(type, k);
       if (json[k] == null && !present) continue;
-      fields[k] = _field(type, k, json[k], packages);
+      fields[k] = _field(type, k, json[k]);
     }
+    if (packages != null) _checkClasses(fields, packages);
     return WireMessage(type, fields);
   } on WireDecodeError {
     return MalformedInbound(text);
+  }
+}
+
+/// The optional keys of 1.2.
+const Set<String> _since2 = {'assets', 'classes'};
+
+void _checkClasses(Map<String, Object?> fields, Set<String> packages) {
+  final told = fields['classes'] as Map<String, List<String>>?;
+  for (final op in fields['ops'] as List? ?? const []) {
+    if (op is! CreateOp) continue;
+    final package = Sym.parse(op.nodeClass).package;
+    if (!packages.contains(package) &&
+        !(told?.containsKey(op.nodeClass) ?? false)) {
+      _bad('no package $package');
+    }
   }
 }
 
@@ -311,7 +340,7 @@ String _str(Object? v, String what) =>
 List<Object?> _list(Object? v, String what) =>
     v is List ? v : _bad('$what is no array');
 
-Object? _field(String type, String key, Object? v, Set<String>? packages) {
+Object? _field(String type, String key, Object? v) {
   switch ((type, key)) {
     case ('welcome', 'version'):
       final l = _list(v, key);
@@ -344,7 +373,7 @@ Object? _field(String type, String key, Object? v, Set<String>? packages) {
       if (k != 'tree' && k != 'ops' && k != 'end') _bad('no frame kind $k');
       return k;
     case ('frame', 'ops'):
-      return [for (final op in _list(v, key)) _op(op, packages)];
+      return [for (final op in _list(v, key)) _op(op)];
     case ('frame', 'keys'):
       return [
         for (final pair in _list(v, key))
@@ -366,6 +395,23 @@ Object? _field(String type, String key, Object? v, Set<String>? packages) {
           else
             _bad('a rule is no object'),
       ];
+    case ('welcome', 'assets'):
+      return [
+        for (final pair in _list(v, key))
+          if (pair is List && pair.length == 2)
+            (_str(pair[0], 'asset'), _str(pair[1], 'asset'))
+          else
+            _bad('an asset is no pair'),
+      ];
+    case ('frame', 'classes'):
+      final told = <String, List<String>>{};
+      for (final pair in _list(v, key)) {
+        if (pair is! List || pair.length != 2) _bad('classes holds no pair');
+        told[_str(pair[0], 'class')] = [
+          for (final name in _list(pair[1], 'classes')) _str(name, 'class'),
+        ];
+      }
+      return told;
     case ('results', 'results'):
       return [
         for (final r in _list(v, key))
@@ -417,15 +463,12 @@ Map<String, Object?> _state(List<Object?> flat) {
   return out;
 }
 
-WireOp _op(Object? op, Set<String>? packages) {
+WireOp _op(Object? op) {
   if (op is! List || op.isEmpty) _bad('an op is no array');
   switch (op[0]) {
     case 'create' when op.length == 4:
       final cls = _str(op[2], 'class');
-      final sym = Sym.parse(cls);
-      if (packages != null && !packages.contains(sym.package)) {
-        _bad('no package ${sym.package}');
-      }
+      Sym.parse(cls);
       final flat = _list(op[3], 'props');
       if (flat.length.isOdd) _bad('props with a name and no value');
       final props = <String, Object?>{};

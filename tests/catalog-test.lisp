@@ -1,10 +1,11 @@
 (in-package #:ui-flutter/tests)
 
 ;;; Check 3 of "What a Lisp-side test checks without Flutter": catalog.json of ui_flutter
-;;; against the golden sessions in the repository and against ui-protocol.
+;;; against ui-wire's gallery sessions and against ui-protocol.
 ;;;
 ;;; The catalog, as far as this check reads it:
 ;;;   "common":      [PROP, ...]            props every widget reads
+;;;   "common-events": {EVENT: ROW, ...}    events any node fires that has the handler
 ;;;   "classes":     {CLASS: ENTRY, ...}    CLASS is a wire class name, "ui-protocol:button"
 ;;;   "degraded":    {CLASS: RULE, ...}     RULE is "stack", "placeholder" or "nothing"
 ;;;   "unsupported": {CLASS: {"on-EVENT": REASON, ...}, ...}
@@ -39,16 +40,11 @@
                            collect (list class prop reason)))
         #'string< :key (lambda (row) (format nil "~A ~A" (first row) (second row)))))
 
-(defun committed-sessions ()
-  "The golden sessions in the repository, or NIL when one is not there."
-  (and (every (lambda (name) (probe-file (ufl:golden-session-pathname name))) *golden-names*)
-       (mapcar #'committed-session *golden-names*)))
-
 (defun recorded ()
-  "The RECORDED of each class of the committed sessions, sorted by class name."
+  "The RECORDED of each class of the gallery sessions, sorted by class name."
   (let ((all '()))
     (maphash (lambda (class recorded) (declare (ignore class)) (push recorded all))
-             (recorded-classes (committed-sessions)))
+             (recorded-classes (mapcar #'gallery-session *gallery-names*)))
     (sort all #'string< :key #'recorded-class)))
 
 (defun handler-prop-p (prop)
@@ -77,7 +73,6 @@ reports, or NIL."
     (error () nil)))
 
 (deftest the-sessions-the-catalog-is-held-against
-  (ok (committed-sessions) "every golden session is in the repository")
   (ok (>= (length (recorded)) 40) "they create the classes of the vocabulary"))
 
 (deftest the-catalog-is-recorded-not-guessed
@@ -117,29 +112,29 @@ reports, or NIL."
                         (recorded-class recorded) (sort unread #'string<)))))))))
 
 (defparameter *unsupported*
-  '(("ui-protocol:tray" "on-click") ("ui-protocol:tree-item" "on-drop")
-    ("ui-protocol:window" "on-drop"))
+  '(("ui-protocol:tray" "on-click") ("ui-protocol:window" "on-drop"))
   "The recorded handlers the view does nothing for. One more is a decision, not a repair.")
 
 (deftest every-recorded-handler-is-fired-or-unsupported-with-a-reason
   (let* ((catalog (catalog))
          (entries (catalog-entries catalog))
+         (common (json:json-members (member-of catalog "common-events" '())))
          (unsupported (catalog-unsupported catalog))
          (recorded (recorded)))
-    (flet ((fired-p (class prop)
-             (assoc (subseq prop 3)
-                    (entry-events (cdr (assoc class entries :test #'string=))) :test #'string=))
-           (unsupported-p (class prop)
-             (find (list class prop) unsupported
-                   :key (lambda (row) (subseq row 0 2)) :test #'equal)))
+    (labels ((event-of (prop events) (assoc (subseq prop 3) events :test #'string=))
+             (fired-p (class prop)
+               (event-of prop (entry-events (cdr (assoc class entries :test #'string=)))))
+             (unsupported-p (class prop)
+               (find (list class prop) unsupported
+                     :key (lambda (row) (subseq row 0 2)) :test #'equal)))
+      (ok (equal '("drop") (mapcar #'car common)) "any node takes a drop")
       (dolist (seen recorded)
         (dolist (prop (remove-if-not #'handler-prop-p (recorded-props seen)))
           (let ((class (recorded-class seen)))
-            (ok (or (fired-p class prop) (unsupported-p class prop))
+            (ok (or (fired-p class prop) (event-of prop common) (unsupported-p class prop))
                 (format nil "~A ~A: a gesture fires it, or it is unsupported" class prop)))))
-      (ok (= 3 (length unsupported)) (format nil "~D handler~:P unsupported" (length unsupported)))
       (ok (equal *unsupported* (mapcar (lambda (row) (subseq row 0 2)) unsupported))
-          (format nil "they are ~{~{~A ~A~*~}~^, ~}" unsupported))
+          (format nil "unsupported: ~{~{~A ~A~*~}~^, ~}" unsupported))
       (loop for (class prop reason) in unsupported
             for seen = (find class recorded :key #'recorded-class :test #'string=)
             do (ok (and (stringp reason) (> (length reason) 20))
@@ -202,18 +197,17 @@ reports, or NIL."
                       (reported-prop class event))))))))
 
 (deftest the-setup-of-a-session-and-the-catalog-agree
-  ;; What a golden session tells a wire view to report is what the catalog tells the widgets.
+  ;; What a gallery session tells a wire view to report is what the catalog tells the widgets.
   (let ((entries (catalog-entries (catalog))))
-    (ok (committed-sessions))
-    (dolist (session (committed-sessions))
-      (dolist (row (items (member-of (member-of session "setup") "reported")))
+    (dolist (name *gallery-names*)
+      (dolist (row (items (member-of (member-of (gallery-session name) "setup") "reported")))
         (let ((entry (cdr (assoc (elt row 0) entries :test #'string=))))
           (when entry
             (ok (equal (elt row 2)
                        (member-of (cdr (assoc (elt row 1) (entry-events entry) :test #'string=))
                                   "reports"))
-                (format nil "~A: ~A ~A reports ~A" (member-of session "name")
-                        (elt row 0) (elt row 1) (elt row 2)))))))))
+                (format nil "~A: ~A ~A reports ~A" name (elt row 0) (elt row 1)
+                        (elt row 2)))))))))
 
 (deftest every-role-is-ui-protocol-s
   (dolist (pair (catalog-entries (catalog)))

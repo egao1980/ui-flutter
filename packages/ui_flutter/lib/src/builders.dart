@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ui_wire/ui_wire.dart';
 
+import 'assets.dart';
 import 'controls.dart';
 import 'lists.dart';
 import 'node.dart';
@@ -63,8 +64,9 @@ final Map<String, NodeBuilder> standardBuilders = {
   'tree': treeBuilder,
   'tree-item': treeItemBuilder,
   'combobox': comboboxBuilder,
-  'placeholder': (c) =>
-      UnknownNode(c.node.nodeClass, text: c.text('alt') ?? c.text('label')),
+  'image': imageBuilder,
+  'icon': iconBuilder,
+  'placeholder': placeholderBuilder,
   'nothing': (c) => const SizedBox.shrink(),
 };
 
@@ -457,7 +459,7 @@ List<Object?> formFields(WireNode form) {
   void walk(WireNode n) {
     final name = n.props['name'];
     final given = !n.props.containsKey('checked') || n.props['checked'] != null;
-    if (name is String && given && n.nodeClass != 'ui-protocol:submit-button') {
+    if (name is String && given && !n.isA('ui-protocol:submit-button')) {
       out
         ..add(Kw(name.toLowerCase()))
         ..add(n.props['value'] ?? '');

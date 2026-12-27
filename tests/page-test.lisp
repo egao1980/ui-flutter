@@ -174,6 +174,106 @@ setTimeout(() => { throw new Error('thrown on purpose'); }, 0);~%"
          (let ((file (save-screenshot page (page-name page "form"))))
            (ok (png-file-p file) (format nil "a screenshot for the demo: ~A" file))))))))
 
+(defun picture-app (octets seen)
+  "A Clack app that answers /logo.png with the PNG OCTETS, for a page of any origin, and hands
+the headers of each request to SEEN."
+  (lambda (env)
+    (funcall seen (getf env :headers))
+    (if (string= "/logo.png" (getf env :path-info))
+        (list 200 '(:content-type "image/png" :access-control-allow-origin "*") octets)
+        (list 404 '(:content-type "text/plain") '("no")))))
+
+(defun picture-shown-p (page label)
+  "True when PAGE shows a picture called LABEL. The placeholder is no picture."
+  (eq t (page-js page (format nil "[...document.querySelectorAll('flt-semantics-host [role=img]')].some(e => e.getAttribute('aria-label') === '~A')"
+                              label))))
+
+(defun call-with-picture-page (build executable origins-p function)
+  "Call FUNCTION with a PAGE of the gallery's vocabulary, whose image is an asset on another
+port, which the page may ask when ORIGINS-P; with the URL of the picture, and a function that
+returns the headers of the requests the other port got."
+  (let ((requests '())
+        (picture (raw-octets (merge-pathnames "icons/Icon-192.png" build))))
+    (with-gallery-run (other other-endpoint :counter)
+      (wws:with-wire-listener (pictures other-endpoint
+                                        :app (picture-app picture
+                                                          (lambda (headers) (push headers requests))))
+        (let* ((origin (format nil "http://127.0.0.1:~D" (wws:wire-listener-port pictures)))
+               (url (concatenate 'string origin "/logo.png")))
+          (with-gallery-run (run endpoint :vocabulary :assets (list (cons "logo.png" url)))
+            (ufl:with-served-shell (served endpoint :build build
+                                                    :asset-origins (when origins-p (list origin)))
+              (call-with-served-page
+               served run endpoint executable
+               (lambda (page) (funcall function page url (lambda () requests)))))))))))
+
+(deftest a-declared-picture-in-the-page
+  (with-page-prerequisites (build browsers)
+    (dolist (executable browsers)
+      (testing (pathname-name executable)
+        (call-with-picture-page
+         build executable t
+         (lambda (page url requests)
+           (ok (page-until page (lambda () (page-attached-p page))))
+           (ok (enable-semantics page))
+           (ok (page-until page (lambda () (picture-shown-p page "Logo")))
+               "the image shows the declared picture")
+           (ok (equal (list url) (foreign-requests page)) "one request of another origin")
+           (let ((headers (first (funcall requests))))
+             (ok headers "it reached the other origin")
+             (dolist (name '("cookie" "authorization" "referer"))
+               (ok (null (gethash name headers)) (format nil "it has no ~A" name))))
+           (ok (null (page-errors page)) (format nil "no error: ~S" (page-errors page)))
+           (save-screenshot page (page-name page "picture"))))
+        (call-with-picture-page
+         build executable nil
+         (lambda (page url requests)
+           (declare (ignore url))
+           (ok (page-until page (lambda () (page-attached-p page))))
+           (ok (enable-semantics page))
+           (ok (page-shows page "Logo") "an origin the server did not allow: the placeholder")
+           (ok (page-until page (lambda () (page-errors page))) "the policy refused the request")
+           (ok (not (picture-shown-p page "Logo")))
+           (ok (null (funcall requests)) "nothing was asked of the other origin")))))))
+
+(defun centre-of (page label)
+  "The x and y of the middle of the smallest semantics node of PAGE called LABEL, or NIL."
+  (let ((at (page-js page (format nil "(() => { const rects = [...document.querySelectorAll('flt-semantics-host flt-semantics')].filter(e => (e.getAttribute('aria-label') || e.innerText || '').trim() === '~A').map(e => e.getBoundingClientRect()).filter(r => r.width > 0).sort((a, b) => a.width * a.height - b.width * b.height); return rects.length ? [rects[0].x + rects[0].width / 2, rects[0].y + rects[0].height / 2].map(Math.round).join(' ') : ''; })()"
+                                  label))))
+    (when (plusp (length at))
+      (mapcar #'parse-integer (uiop:split-string at :separator " ")))))
+
+(defun drag (page from to)
+  "Drag the node of PAGE called FROM to the node called TO with the mouse. True when both are
+there."
+  (let ((from (page-until page (lambda () (centre-of page from))))
+        (to (page-until page (lambda () (centre-of page to)))))
+    (flet ((mouse (type point buttons)
+             (browser:cdp-call (page-browser page) "Input.dispatchMouseEvent"
+                               (list :type type :x (first point) :y (second point)
+                                     :button "left" :buttons buttons :click-count 1))))
+      (when (and from to)
+        (mouse "mouseMoved" from 0)
+        (mouse "mousePressed" from 1)
+        (loop for step from 1 to 8
+              do (mouse "mouseMoved"
+                        (mapcar (lambda (a b) (round (+ a (* (- b a) (/ step 8))))) from to)
+                        1))
+        (mouse "mouseReleased" to 0)
+        t))))
+
+(deftest a-drag-in-the-page-reaches-the-run
+  (for-each-browser
+   :selection
+   (lambda (page)
+     (ok (page-until page (lambda () (page-attached-p page))))
+     (ok (enable-semantics page))
+     (ok (page-shows page "nothing filed"))
+     (ok (drag page "a.txt" "Archive") "a file is dragged to the archive")
+     (ok (page-until page (lambda () (not (search "nothing filed" (page-text page)))))
+         "the run filed it, and the page shows that")
+     (save-screenshot page (page-name page "dropped")))))
+
 (defparameter *page-token* "s3cret-of-the-page-test")
 
 (deftest a-run-that-asks-for-a-token
