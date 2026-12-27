@@ -17,6 +17,10 @@ class _Tick extends ChangeNotifier {
 /// What became of something the user did, for the shell to show.
 typedef UiNotice = ({String kind, String text});
 
+/// What to tell the person of a result that refused an event.
+String refusalText(EventResult r) =>
+    r.text ?? (r.reason == 'gone' ? 'That action was lost.' : 'Refused.');
+
 /// A wire view and what its widgets listen to.
 class UiStore {
   UiStore(this.view, {Catalog? catalog})
@@ -30,6 +34,8 @@ class UiStore {
   final Map<int, _Tick> _ticks = {};
   final _Tick _roots = _Tick();
   final _Tick _link = _Tick();
+  final _Tick _any = _Tick();
+  final Map<int, void Function(EventResult)> _waiting = {};
   final Map<int, Widget> _widgets = {};
   final Map<String, Future<Uint8List?>> _assets = {};
   final Set<String> _failedAssets = {};
@@ -52,6 +58,14 @@ class UiStore {
 
   /// Ticks when the link, the refusal or the rules changed.
   Listenable get link => _link;
+
+  /// Ticks after every change of the view.
+  Listenable get changes => _any;
+
+  /// Calls [tell] with the result of the event [id], once. A refusal is then
+  /// [tell]'s to say, and not a notice.
+  void whenKnown(int id, void Function(EventResult result) tell) =>
+      _waiting[id] = tell;
 
   /// The one widget instance of a node: the same instance in every build of
   /// its parent, so a parent that rebuilds does not rebuild its children.
@@ -113,15 +127,13 @@ class UiStore {
     final results = view.results;
     for (; _resultsSeen < results.length; _resultsSeen++) {
       final r = results[_resultsSeen];
-      if (r.status == 'refused') {
-        onNotice?.call((
-          kind: r.reason ?? 'refused',
-          text:
-              r.text ??
-              (r.reason == 'gone' ? 'That action was lost.' : 'Refused.'),
-        ));
+      if (_waiting.remove(r.id) case final tell?) {
+        tell(r);
+      } else if (r.status == 'refused') {
+        onNotice?.call((kind: r.reason ?? 'refused', text: refusalText(r)));
       }
     }
+    _any.tick();
   }
 
   void _tick(int handle) {
@@ -199,5 +211,6 @@ class UiStore {
   void dispose() {
     view.onChange = null;
     onNotice = null;
+    _waiting.clear();
   }
 }

@@ -11,6 +11,7 @@ import 'package:ui_wire/ui_wire.dart';
 
 import 'builders.dart';
 import 'closed_words.dart';
+import 'held_drag.dart';
 import 'node.dart';
 import 'services.dart';
 import 'store.dart';
@@ -70,6 +71,7 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
   Timer? _settling;
   int _shown = 0;
   late Listenable _listen;
+  late HeldDrag _held;
 
   UiStore get store => widget.store;
 
@@ -79,6 +81,7 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
     _builders = {...standardBuilders, ...widget.builders};
     _listen = Listenable.merge([store.roots, store.link]);
     _listen.addListener(_changed);
+    _held = HeldDrag(store, () => _window);
     store.onNotice = _notice;
     WidgetsBinding.instance.addObserver(this);
   }
@@ -93,6 +96,10 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
       _listen = Listenable.merge([store.roots, store.link])
         ..addListener(_changed);
       store.onNotice = _notice;
+      final before = _held;
+      _held = HeldDrag(store, () => _window);
+      // The widgets below let go of it in this frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) => before.dispose());
       _sent.clear();
     }
   }
@@ -103,6 +110,7 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
     _listen.removeListener(_changed);
     if (store.onNotice == _notice) store.onNotice = null;
     _settling?.cancel();
+    _held.dispose();
     super.dispose();
   }
 
@@ -208,6 +216,7 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
       store: store,
       builders: _builders,
       services: widget.services,
+      held: _held,
       child: LayoutBuilder(
         builder: (context, box) {
           _report(_measure(context, box));
@@ -276,12 +285,16 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
             ),
           ),
         Expanded(
-          child: KeyedSubtree(
-            key: ValueKey<int>(root.handle),
-            child: Material(
-              child: store.widgetOf(
-                root.handle,
-                () => NodeWidget(root.handle, key: ValueKey<int>(root.handle)),
+          child: HeldDragLayer(
+            held: _held,
+            child: KeyedSubtree(
+              key: ValueKey<int>(root.handle),
+              child: Material(
+                child: store.widgetOf(
+                  root.handle,
+                  () =>
+                      NodeWidget(root.handle, key: ValueKey<int>(root.handle)),
+                ),
               ),
             ),
           ),

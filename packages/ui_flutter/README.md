@@ -9,7 +9,8 @@ A ui-protocol run shown with Flutter's own (Material) widgets, over [`ui_wire`](
 | `node.dart` | `NodeWidget` (one per node, rebuilt only when its node changed), `NodeContext`, `UiScope` |
 | `builders.dart`, `controls.dart`, `lists.dart` | the widgets |
 | `assets.dart` | `loadAsset`, and the widgets of `image` and `icon` |
-| `drag.dart` | dragging a node and dropping it on another |
+| `drag.dart` | dragging a node and dropping it on another, by pointer |
+| `held_drag.dart` | the same without one: `HeldDrag`, one for each `UiView`, holds the node, moves it among the places and says so |
 | `text_field.dart` | text input that holds the user's text through an IME composition |
 | `ui_view.dart` | `UiView`: the window, the offline banner, the closed page, view facts |
 
@@ -52,7 +53,8 @@ They sit behind `ViewServices`, which `UiView` takes: an application or a test g
 - A `popover` is shown where it is in the tree, not over its `anchor`.
 - `tree` and `combobox` build every row they have. Rows the run did not send are asked for with a button; `collection` and `listbox` ask as they scroll.
 - A handler nothing in the view fires is listed under `unsupported` in `catalog.json`, by class, with the reason: `{"ui-protocol:window": {"on-drop": "…"}}`. Today these are `on-drop` of a window and `on-click` of a tray. A handler is never in `ignored`, and the Lisp suite counts and names the unsupported ones.
-- A drag ends in the view it began in: one to another view, and one from another program, does nothing. There is no way to drag with the keyboard.
+- A drag ends in the view it began in: one to another view, and one from another program, does nothing.
+- Without a pointer, the view cannot say beforehand that the run's rules would refuse a place ([ui-protocol#116](https://github.com/egao1980/ui-protocol/issues/116)): the refusal comes after the drop.
 - A table's `selection-mode` and `selected` do nothing.
 - View-owned props (`initial-value` and the like) are not read.
 

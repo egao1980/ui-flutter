@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:ui_wire/ui_wire.dart';
 
 import 'controls.dart';
+import 'drag.dart';
 import 'node.dart';
 import 'text_field.dart';
 
@@ -150,7 +151,6 @@ List<Object?> _selected(WireNode list) => switch (list.props['selected']) {
 class _Selectable extends StatelessWidget {
   const _Selectable(
     this.c, {
-    super.key,
     required this.list,
     required this.row,
     required this.selection,
@@ -249,13 +249,16 @@ Widget listboxBuilder(NodeContext c) => _labelled(
   c,
   _LazyList(
     c,
-    row: (n) => _Selectable(
+    row: (n) => rowKeys(
       c,
-      key: ValueKey<int>(n.handle),
-      list: c.node,
-      row: n,
-      selection: n.key,
-      child: c.childOf(n),
+      n,
+      _Selectable(
+        c,
+        list: c.node,
+        row: n,
+        selection: n.key,
+        child: c.childOf(n),
+      ),
     ),
   ),
 );
@@ -398,19 +401,22 @@ class _ComboboxState extends State<_Combobox> {
               mainAxisSize: MainAxisSize.min,
               children: _rowsWithMore(
                 c,
-                (n) => Semantics(
-                  key: ValueKey<int>(n.handle),
-                  selected: wireEquals(n.key, c.prop('value')),
-                  child: InkWell(
-                    onTap: canChoose && c.store.usable(n, 'select')
-                        ? () => _choose(n)
-                        : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+                (n) => rowKeys(
+                  c,
+                  n,
+                  Semantics(
+                    selected: wireEquals(n.key, c.prop('value')),
+                    child: InkWell(
+                      onTap: canChoose && c.store.usable(n, 'select')
+                          ? () => _choose(n)
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        child: c.childOf(n),
                       ),
-                      child: c.childOf(n),
                     ),
                   ),
                 ),

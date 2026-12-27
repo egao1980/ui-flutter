@@ -11,7 +11,7 @@ Contract: [ui.md, the Flutter view end](https://github.com/egao1980/cl-stack/blo
 | `packages/ui_wire` | Dart, no Flutter | wire values and messages, channels, the view end, the conformance player | see its README |
 | `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the node classes ui-protocol's gallery uses, checked against ui-wire's gallery sessions; see its README |
 | `app/` | Dart, Flutter | the shell: Windows, macOS and Linux desktops, and the web | connects to a run over a WebSocket; what was built and run where: [below](#the-desktop-shells) |
-| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, the conformance harness for the Dart end | 0.9.0; see below |
+| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, the conformance harness for the Dart end | 0.10.0; see below |
 
 ## Secrets
 
@@ -28,7 +28,8 @@ With ui-wire 0.9.0 or later on the run's side:
   ```
 
   A request has no cookie, token or referrer, and a redirect is not followed. A name that is not declared, an address in `source`, and a picture that is missing, too large (8 MiB), too slow (20 s) or no picture show the placeholder with the `alt` text. For the page, see [the origins of the assets](#the-web-shell).
-- **Drag and drop.** A node with `drag` can be dragged to one with `on-drop` in the same view: at once with a mouse or a pen, after a long press with a finger. The first quarter of a child stands for `:before`, the last for `:after`, the rest for `:on`. The run learns which node was dragged. There is no way to drag with the keyboard, so give the action another way in too. Drops from other programs, `on-drop` of a window and a drag to another view are not served.
+- **Drag and drop.** A node with `drag` can be dragged to one with `on-drop` in the same view: at once with a mouse or a pen, after a long press with a finger. The first quarter of a child stands for `:before`, the last for `:after`, the rest for `:on`. The run learns which node was dragged. Without a pointer it is the next point. Drops from other programs, `on-drop` of a window and a drag to another view are not served.
+- **Drag and drop without a pointer** (0.10.0). It needs nothing from the program. `Ctrl+X` (`Command+X` on Apple's systems) picks up the node at the focus; so do Enter and Space on one with no action of its own. Tab goes from target to target, the arrows, Home and End from place to place, Enter, Space or `Ctrl+V` puts it down, Escape lets go. In a text field `Ctrl+X` stays cut. A bar below the page says what is held and where it would land, and is a live region; an assistive technology picks up and moves with its own actions. The run gets the same `drop`, with its source, and what its rules refuse is said with their reason. The keys and words are the same for every backend: [ui.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md#drag-and-drop-without-a-pointer). `Ctrl+X` and `Ctrl+V` are the view's only where a node can be dragged or is held.
 - **Classes of your own.** A class the view does not know is drawn as its nearest known ancestor, which the run tells with the first node of it. Without one it is a stack or a placeholder, as before.
 
 A run on an older ui-wire gets what it got before: no assets, no source, no ancestors.
