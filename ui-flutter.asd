@@ -15,7 +15,8 @@
                (:version "middleware-protocol" "0.4.0")
                (:version "middleware-backend-clack" "0.2.0")
                "bordeaux-threads"
-               (:version "cl-stack-pathlib" "0.29.2"))
+               (:version "cl-stack-pathlib" "0.29.2")
+               (:version "ws-backend-websocket-driver" "0.13.0"))
   :pathname "src"
   :serial t
   :components ((:file "package")
@@ -61,6 +62,7 @@
                (:file "serve-test")
                (:file "page-test")
                (:file "dart-suite-test")
+               (:file "idle-test")
                (:file "live-test")
                (:module "stand-in"
                 :components ((:static-file "harness.lisp")
