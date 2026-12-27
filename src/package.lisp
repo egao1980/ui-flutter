@@ -28,7 +28,6 @@ docs/capabilities/ui.md, sections UFL Lisp side contract and UFL web shell contr
    #:served-shell #:served-shell-listener #:served-shell-build
    #:served-shell-url #:served-shell-wire-url #:served-shell-running-p
    #:shell-cache-control #:*shell-content-security-policy*
-   #:*url-opener* #:find-url-opener
    ;; conditions
    #:ui-flutter-error
    #:tool-not-found #:tool-not-found-name #:dart-not-found
