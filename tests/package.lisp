@@ -101,7 +101,7 @@ that is loaded."
 
 (defparameter *gallery-names*
   '("counter" "form" "todo" "browser" "windows" "clock" "unlabelled" "catalog" "vocabulary"
-    "selection")
+    "selection" "workbench" "dialog")
   "The gallery sessions of ui-wire's suite.")
 
 (defun gallery-session (name)

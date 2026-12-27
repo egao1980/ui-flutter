@@ -1,5 +1,5 @@
-/// The gallery sessions of ui-wire: the programs of ui-protocol's gallery run
-/// with their scripts, against the Dart view end.
+/// The gallery sessions of ui-wire: the programs of ui-protocol's and
+/// ui-layout's galleries run with their scripts, against the Dart view end.
 @TestOn('vm')
 library;
 
@@ -20,6 +20,8 @@ const sessions = [
   'catalog',
   'vocabulary',
   'selection',
+  'workbench',
+  'dialog',
 ];
 
 Map<String, Object?> session(String name) =>
@@ -27,7 +29,7 @@ Map<String, Object?> session(String name) =>
         as Map<String, Object?>;
 
 void main() {
-  test('the directory holds the ten sessions and nothing else', () {
+  test('the directory holds the twelve sessions and nothing else', () {
     expect([
       for (final f in Directory('test/conformance/gallery').listSync())
         f.uri.pathSegments.last,

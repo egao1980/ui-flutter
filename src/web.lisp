@@ -135,22 +135,40 @@ time; only the icons may be a day old."
 is for CanvasKit, 'unsafe-inline' for the style elements the engine writes; connect-src 'self'
 takes in the WebSocket of the same host and port.")
 
-(defun asset-origin-p (origin)
-  "True when ORIGIN is http:// or https:// with a host and at most a port after it."
-  (and (shell-url-p origin '("http://" "https://"))
-       (let ((end (url-host-end origin (+ 3 (search "://" origin)))))
-         (or (= end (length origin))
-             (and (char= #\: (char origin end))
-                  (< (1+ end) (length origin))
+(defun url-origin (url)
+  "The origin of URL, scheme, host and port in lower case, when it is http:// or https://
+with a host, at most a port, and then nothing or a path; else NIL. What it returns has no
+character that ends a source or a directive of a Content-Security-Policy."
+  (let* ((scheme (and (stringp url)
+                      (find-if (lambda (scheme)
+                                 (let ((end (mismatch scheme url :test #'char-equal)))
+                                   (or (null end) (= end (length scheme)))))
+                               '("http://" "https://"))))
+         (host-end (and scheme (url-host-end url (length scheme))))
+         (end (and host-end (or (position #\/ url :start host-end) (length url)))))
+    (and end
+         (or (= host-end end)
+             (and (char= #\: (char url host-end))
+                  (< (1+ host-end) end)
                   (every (lambda (character) (find character "0123456789"))
-                         (subseq origin (1+ end))))))))
+                         (subseq url (1+ host-end) end))))
+         (string-downcase (subseq url 0 end)))))
 
-(defun checked-asset-origins (origins)
-  "ORIGINS without those that are none, for each of which ASSET-ORIGIN-ERROR was signalled."
-  (loop for origin in origins
-        if (asset-origin-p origin)
-          collect origin
-        else do (cerror "Serve without this origin." 'asset-origin-error :origin origin)))
+(defun checked-asset-origins (endpoint origins)
+  "The origins of the assets ENDPOINT declares and ORIGINS, each once. ASSET-ORIGIN-ERROR for
+a URL that has none and for one of ORIGINS that is more or less than an origin; CONTINUE
+leaves it out."
+  (flet ((checked (value origin)
+           (if origin
+               (list origin)
+               (cerror "Serve without this origin." 'asset-origin-error :origin value))))
+    (remove-duplicates
+     (append (loop for (nil . url) in (ui-wire:wire-endpoint-assets endpoint)
+                   append (checked url (url-origin url)))
+             (loop for value in origins
+                   for origin = (url-origin value)
+                   append (checked value (and origin (string-equal origin value) origin))))
+     :test #'string= :from-end t)))
 
 (defun policy-with-origins (policy origins)
   "The Content-Security-Policy POLICY with ORIGINS among the sources of its connect-src: the
@@ -217,22 +235,22 @@ opened to it when the listener's HOSTS name it."
 (defun serve-shell (endpoint &rest options &key (build (find-web-build)) asset-origins
                                              host port hosts origins on-accept backend)
   "Serve the web build in BUILD under / and the wire of ENDPOINT under /ws, on one port, and
-return a started SERVED-SHELL. ASSET-ORIGINS are the origins, such as
-\"https://assets.example\", of the assets ENDPOINT declares: the page may fetch from its own
-origin and from these. A server on another origin also has to allow the page's (CORS). The
-other keys are those of UI-WIRE.WS:MAKE-WIRE-LISTENER, with its defaults (HOST \"127.0.0.1\",
-PORT 0: any free one).
+return a started SERVED-SHELL. The page may fetch from its own origin and from those of the
+assets ENDPOINT declares; ASSET-ORIGINS are more, such as \"https://assets.example\". Whoever
+can ask for the page can read these origins in its policy, before any sign-in. A server on
+another origin also has to allow the page's (CORS). The other keys are those of
+UI-WIRE.WS:MAKE-WIRE-LISTENER, with its defaults (HOST \"127.0.0.1\", PORT 0: any free one).
 
 Checked in this order: BUILD is a directory with an index.html (WEB-BUILD-NOT-FOUND, restart
-USE-VALUE), it is self-contained (WEB-BUILD-NOT-SELF-CONTAINED, restart CONTINUE), each of
-ASSET-ORIGINS is one (ASSET-ORIGIN-ERROR, restart CONTINUE), then what the listener checks and
-the bind, whose conditions pass through: off loopback UI-WIRE.WS:WIRE-LISTENER-OPEN for an
-endpoint that authenticates nobody, and WIRE-LISTENER-CLEARTEXT for one with a credential
-store, since this server has no TLS (both with the restart CONTINUE). Nothing is left
-listening when this does not return."
+USE-VALUE), it is self-contained (WEB-BUILD-NOT-SELF-CONTAINED, restart CONTINUE), each
+declared asset has an origin and each of ASSET-ORIGINS is one (ASSET-ORIGIN-ERROR, restart
+CONTINUE), then what the listener checks and the bind, whose conditions pass through: off
+loopback UI-WIRE.WS:WIRE-LISTENER-OPEN for an endpoint that authenticates nobody, and
+WIRE-LISTENER-CLEARTEXT for one with a credential store, since this server has no TLS (both
+with the restart CONTINUE). Nothing is left listening when this does not return."
   (declare (ignore host port hosts origins on-accept backend))
   (let* ((build (checked-web-build build))
-         (asset-origins (checked-asset-origins asset-origins))
+         (asset-origins (checked-asset-origins endpoint asset-origins))
          ;; The listener tells an option not given from NIL, so it gets the ones given. The
          ;; page looks for its wire under /ws and nowhere else.
          (listener (apply #'ui-wire.ws:make-wire-listener endpoint

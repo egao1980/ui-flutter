@@ -5,6 +5,7 @@
   "common-events": {"drop": {"gesture": "drag-and-drop"}},
   "degrade": {"with-children": "stack", "leaf": "placeholder"},
   "degraded": {
+    "ui-layout:constrained": "stack",
     "ui-protocol:drawing-view": "placeholder",
     "ui-protocol:status-bar": "stack",
     "ui-protocol:tray": "nothing"

@@ -195,6 +195,66 @@ NIL and the channel when that did not happen."
         (ok (and seen (equal bad (ufl:asset-origin-error-origin seen))))
         (ok (not (search "s3cret" (princ-to-string seen))) "the report does not repeat it")))))
 
+(defun served-policy (assets &rest options)
+  "The directives of the page's policy for an endpoint that declares ASSETS, served with
+OPTIONS, and the assets the endpoint kept. What ui-wire or serve-shell refuses is left out."
+  (handler-bind (((or wire:wire-asset-error ufl:asset-origin-error) #'continue))
+    (with-small-build (build)
+      (with-gallery-run (run endpoint :counter :assets assets)
+        (let ((served (apply #'ufl:serve-shell endpoint :build build options)))
+          (unwind-protect
+               (values (policy-directives
+                        (header (http (port-of served) "/") "content-security-policy"))
+                       (wire:wire-endpoint-assets endpoint))
+            (ufl:stop-served-shell served)))))))
+
+(deftest the-origins-of-declared-assets
+  ;; What the endpoint tells its views is what the page may fetch: nobody says it twice.
+  (let ((assets '(("logo" . "https://assets.example/a/logo.png")
+                  ("cup" . "HTTPS://Assets.example/cup.png")
+                  ("local" . "http://127.0.0.1:8090/local.png")
+                  ("six" . "http://[::1]:80/six.png")))
+        (origins '("'self'" "https://assets.example" "http://127.0.0.1:8090" "http://[::1]:80")))
+    (let ((directives (served-policy assets)))
+      (ok (equal origins (sources directives "connect-src")) "each origin once, and no path")
+      (ok (equal (remove "connect-src" (policy-directives ufl:*shell-content-security-policy*)
+                         :key #'car :test #'string=)
+                 (remove "connect-src" directives :key #'car :test #'string=))
+          "every other directive is that of before"))
+    (ok (equal (append origins '("https://more.example"))
+               (sources (served-policy assets :asset-origins '("https://more.example"
+                                                               "https://assets.example"))
+                        "connect-src"))
+        "those of :asset-origins are added")
+    (ok (equal '("'self'") (sources (served-policy '()) "connect-src")) "no asset, no origin")))
+
+(deftest a-declared-url-adds-no-directive
+  (let ((default (policy-directives ufl:*shell-content-security-policy*))
+        (kept 0))
+    (dolist (url '("https://assets.example/a;script-src *" "https://assets.example/a; script-src *"
+                   "https://assets.example/a,script-src *" "https://assets.example/'unsafe-inline'"
+                   "https://assets.example/\"x\"" "https://assets.example/a b"
+                   "https://assets.example;script-src/x" "https://assets.example;/x"
+                   "https://assets.example,evil.example/x" "https://assets.example */x"
+                   "https://assets.example'/x" "https://assets.example\"/x" "https://*.example/x"
+                   "https://*/x" "https://assets.example:80;script-src/x"
+                   "https://assets.example:*/x" "https://[::1];script-src/x"
+                   "https://ada:s3cret@assets.example/x" "javascript://assets.example/x"
+                   "data:text/html,x" "ftp://assets.example/x"))
+      (testing url
+        (multiple-value-bind (directives assets) (served-policy (list (cons "x" url)))
+          (when assets (incf kept))
+          (ok (member (sources directives "connect-src")
+                      '(("'self'") ("'self'" "https://assets.example"))
+                      :test #'equal)
+              "at most the origin")
+          (ok (equal (remove "connect-src" default :key #'car :test #'string=)
+                     (remove "connect-src" directives :key #'car :test #'string=))
+              "and no directive"))
+        (ok (equal default (served-policy '() :asset-origins (list url)))
+            "as an origin of its own it is refused")))
+    (ok (plusp kept) "ui-wire takes some of them, so serve-shell was asked")))
+
 (deftest the-headers-of-every-answer
   (with-small-site (served port)
     (let* ((etag (header (http port "/index.html") "etag"))

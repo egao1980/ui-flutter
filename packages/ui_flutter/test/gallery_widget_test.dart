@@ -23,6 +23,8 @@ const sessions = [
   'catalog',
   'vocabulary',
   'selection',
+  'workbench',
+  'dialog',
 ];
 
 /// The sessions declare no assets: a placeholder stands for each picture.

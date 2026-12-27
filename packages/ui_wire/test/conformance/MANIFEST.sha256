@@ -1,4 +1,4 @@
-# Copied from egao1980/ui-wire 0.9.0, tests/conformance/, commit a1d70625fb8045b09d42c82c9ea6f2689d575bc2.
+# Copied from egao1980/ui-wire 0.11.0, tests/conformance/, commit 643ba8823ff9073f7754fdd02c8364795a5f41da.
 # sha256  path (LF line ends). The Lisp side holds these against the installed ui-wire.
 65358d521ffecd3f0638f105377adea5418f4923b5fb042de43e42f2ddb7a1b3  protocol.json
 bb7cedeb00e547f61cd2fe3b5356426626944e6abd6ce7b3e31a41437af567bf  values.json
@@ -43,3 +43,5 @@ ac0deb76be973a6968b4da88d48dfd1b4e1693667684923e4364beb7cc55016a  gallery/browse
 707b3633b48e71ee58e42bd73bf92c093784e087de456528d4e9677bdc57e042  gallery/unlabelled.json
 90d517ecf6314d111767c1473bc82f050f218161dce3b68972a2799dc4ec121e  gallery/vocabulary.json
 ffc96f6d8ddf21b13e5bd9f7a9c5bc966ffa3ea4f5619f5e5a69fc9c80df0245  gallery/windows.json
+0c2099d5c3c31695e3fa31b0d28fb76ee64e88de8168fb077f5033ba3ef290c6  gallery/workbench.json
+73bfd312440daba5151caf31bd620fb05fe50153d3a7f053bfaa95f851eba648  gallery/dialog.json
