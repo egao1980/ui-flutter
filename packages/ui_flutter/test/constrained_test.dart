@@ -351,6 +351,35 @@ void main() {
       expect(short, contains('$a:natural-width'));
       expect(other, short);
     });
+
+    testWidgets('beside the container does not show in the height left', (
+      tester,
+    ) async {
+      Future<Object?> height(String value) async {
+        await tester.pumpWidget(const SizedBox());
+        await begin(
+          tester,
+          board(
+            [text(3, 'x')],
+            above: [
+              create(4, 'ui-protocol:text', [
+                'string',
+                value,
+                'a11y',
+                [
+                  {r'$kw': 'secret'},
+                  true,
+                ],
+              ]),
+            ],
+          ),
+        );
+        return told()['layout:main/box:height'];
+      }
+
+      expect(await height('x'), 512 - 24 - 8);
+      expect(await height('$longer $longer'), 512 - 24 - 8);
+    });
   });
 
   group('the answer', () {
