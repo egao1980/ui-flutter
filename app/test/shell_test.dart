@@ -69,7 +69,7 @@ void main() {
         'class': 'full',
         'principal': 'Ada',
         'token': 's3cret',
-        'minor': 2,
+        'minor': 3,
         'capabilities': Catalog.standard.capabilities,
       });
       run.send(welcome);

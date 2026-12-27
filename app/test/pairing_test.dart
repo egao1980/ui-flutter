@@ -107,7 +107,7 @@ void main() {
     await typeCode(tester, ' k7qx 2m9d ');
     final hello = run.next();
     expect(hello['pairing'], 'k7qx 2m9d');
-    expect(hello['minor'], 2);
+    expect(hello['minor'], 3);
     expect(hello.containsKey('token'), isFalse);
     run.send(paired);
     run.send(tree(1));
