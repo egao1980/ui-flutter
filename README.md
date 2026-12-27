@@ -4,14 +4,14 @@ A Flutter view end for [ui-protocol](https://github.com/egao1980/ui-protocol): a
 
 Contract: [ui.md, the Flutter view end](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md#uf-contract-the-flutter-view-end).
 
-**Status:** in progress. Nothing is published.
+**Status:** in progress. The Lisp system is on the cl-repo registry; the Dart packages and the shell are built from this repository.
 
 | Part | Language | Holds | State |
 |------|----------|-------|-------|
 | `packages/ui_wire` | Dart, no Flutter | wire values and messages, channels, the view end, the conformance player | see its README |
 | `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the node classes ui-protocol's gallery uses, checked against ui-wire's gallery sessions; see its README |
 | `app/` | Dart, Flutter | the shell: Windows, macOS and Linux desktops, and the web | connects to a run over a WebSocket; what was built and run where: [below](#the-desktop-shells) |
-| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, the conformance harness for the Dart end | 0.10.0; see below |
+| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, the conformance harness for the Dart end | 0.12.0; see below |
 
 ## Secrets
 
@@ -32,7 +32,7 @@ With ui-wire 0.9.0 or later on the run's side:
 - **Drag and drop without a pointer** (0.10.0). It needs nothing from the program. `Ctrl+X` (`Command+X` on Apple's systems) picks up the node at the focus; so do Enter and Space on one with no action of its own. Tab goes from target to target, the arrows, Home and End from place to place, Enter, Space or `Ctrl+V` puts it down, Escape lets go. In a text field `Ctrl+X` stays cut. A bar below the page says what is held and where it would land, and is a live region; an assistive technology picks up and moves with its own actions. The run gets the same `drop`, with its source, and what its rules refuse is said with their reason. The keys and words are the same for every backend: [ui.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md#drag-and-drop-without-a-pointer). `Ctrl+X` and `Ctrl+V` are the view's only where a node can be dragged or is held.
 - **Classes of your own.** A class the view does not know is drawn as its nearest known ancestor, which the run tells with the first node of it. Without one it is a stack or a placeholder, as before.
 - **What the view reported is said again on a return** (0.12.0): the last value of each fact and the last state of each note, also those that went out just before the link broke. A run that started again learns the size and the theme too. When another changed a note's entry in the run's record meanwhile, that stays.
-- **`constrained` containers** are still a stack. The view can place their children and measure them for the run, but no run asks yet: the message is of wire 1.3 ([ui-flutter#34](https://github.com/egao1980/ui-flutter/issues/34)).
+- **`constrained` containers are laid out by the run** (0.12.0, wire 1.3). The view says how large they and their children are, and the run, which has the solver, answers where the children go: again when the window is resized or a text wraps. The run asks for it with [ui-layout](https://github.com/egao1980/ui-layout) 0.7.0 and `:after-turn` of the endpoint, five lines in the [README of ui-wire](https://github.com/egao1980/ui-wire#readme). Without them, or with a ui-wire before 0.13.0, such a container is a stack, as before.
 
 A run on an older ui-wire gets what it got before: no assets, no source, no ancestors.
 

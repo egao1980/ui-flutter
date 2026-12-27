@@ -134,7 +134,7 @@ void main() {
 
   test('a class of an application, told by the run, is taken', () {
     final end = End()..welcome(2);
-    expect(end.sent().single['minor'], 2);
+    expect(end.sent().single['minor'], 3);
     end.frame(
       [
         ['create', 1, 'my-app:field', <Object?>[]],

@@ -5,6 +5,8 @@
                     (#:wire #:ui-wire) (#:conf #:ui-wire.conformance) (#:wws #:ui-wire.ws)
                     (#:ui #:ui-protocol) (#:gallery #:stack-ui-gallery)
                     (#:headless #:stack-ui-headless)
+                    (#:layout #:ui-layout)
+                    (#:layout-gallery #:ui-layout/gallery)
                     (#:json #:json-protocol) (#:yaml #:yaml-protocol)
                     (#:crypto #:crypto-protocol) (#:process #:process-protocol)
                     (#:encoding #:encoding-protocol) (#:bt #:bordeaux-threads)
@@ -88,6 +90,10 @@ order of the members of their objects."
 (defparameter *view-scripts-1.2*
   '("assets" "assets-older" "classes" "drop-source" "drop-source-new-run" "drop-source-older")
   "The scripts of wire 1.2 for a view end.")
+
+(defparameter *view-scripts-1.3*
+  '("layout" "layout-frames" "layout-malformed" "layout-older" "layout-unknown")
+  "The scripts of wire 1.3 for a view end.")
 
 (defun copied-file (relative)
   "The pathname of the copy of RELATIVE, a file of ui-wire's suite, in packages/ui_wire."

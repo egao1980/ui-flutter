@@ -5,6 +5,7 @@ library;
 
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'admission.dart';
 import 'assets.dart';
@@ -52,9 +53,6 @@ final class WireNode {
   /// The keys from a root down to this node.
   List<Object?> get keyPath => [...?parent?.keyPath, key];
 }
-
-/// Where a child of a `constrained` container goes, in its container.
-typedef WirePlace = ({int left, int top, int width, int height});
 
 /// What became of a fired event. [status] is `sent`, `queued`, `dropped`
 /// or `blocked`; only the first two have an [id].
@@ -320,19 +318,23 @@ class WireView {
   Map<String, String> get assets => Map.unmodifiable(_assets);
 
   /// Whether the run speaks 1.2 on this channel.
-  bool get _speaks2 => minor >= 2 && (_version?[1] ?? 0) >= 2;
+  bool get _speaks2 => _spoken >= 2;
+
+  /// The minor both ends speak on this channel.
+  int get _spoken => math.min(minor, _version?[1] ?? 0);
 
   /// Whether the run says where the children of a `constrained` container go
   /// (1.3). Sizes are of use to no other.
-  bool get saysPlaces => minor >= 3 && (_version?[1] ?? 0) >= 3;
+  bool get saysPlaces => _spoken >= 3;
 
-  /// Where the run last put the node [handle], or null.
+  /// Where the run last put the node [handle], or null. A tree starts without
+  /// any.
   WirePlace? placeOf(int handle) => saysPlaces ? _places[handle] : null;
   final Map<int, WirePlace> _places = {};
 
-  /// Takes the places the run says for the tree of [commit], those that are
-  /// new. A node that is not here has none.
-  void takeLayout(int commit, Map<int, WirePlace> places) {
+  void _onLayout(int commit, Map<int, WirePlace> places) {
+    // Of a tree that is not here yet: the run says all again after its frame.
+    if (commit > (_commit ?? -1)) return;
     for (final MapEntry(key: handle, value: place) in places.entries) {
       final n = _nodes[handle];
       if (n == null) continue;
@@ -340,10 +342,10 @@ class WireView {
       if (n.parent case final container?) _touched.add(container.handle);
     }
     _layouts++;
-    _notify();
+    _changed = true;
   }
 
-  /// How many answers [takeLayout] took.
+  /// How many `layout` messages were taken.
   int get layouts => _layouts;
   int _layouts = 0;
 
@@ -395,8 +397,23 @@ class WireView {
       for (final e in _ancestors.entries)
         if (_nodes.values.any((n) => n.nodeClass == e.key)) [e.key, e.value],
     ],
+    'rectangles': [for (final n in _roots) ..._placesBelow(n)],
     'tree': [for (final n in _roots) _nodeJson(n)],
   };
+
+  List<Object?> _placesBelow(WireNode n) => [
+    if (_places[n.handle] case (
+      :final left,
+      :final top,
+      :final width,
+      :final height,
+    ))
+      [
+        encodeValue(n.keyPath),
+        [left, top, width, height],
+      ],
+    for (final c in n.children) ..._placesBelow(c),
+  ];
 
   Map<String, Object?> _nodeJson(WireNode n) => {
     'class': {r'$sym': n.nodeClass},
@@ -519,7 +536,7 @@ class WireView {
       text,
       packages: packages,
       maxSize: maxMessageSize,
-      minor: _speaks2 ? 2 : 1,
+      minor: _spoken,
     );
     final (what, of) = switch (inbound) {
       MalformedInbound() => ('malformed', null),
@@ -573,6 +590,11 @@ class WireView {
         }
         _recordCame = true;
         _changed = true;
+      case 'layout':
+        _onLayout(
+          m['commit'] as int,
+          (m['rectangles'] as Map).cast<int, WirePlace>(),
+        );
       case 'ping':
         _send('pong', {'n': m['n']});
       default:
@@ -722,11 +744,9 @@ class WireView {
     _nodes.clear();
     _roots.clear();
     _treeReplaced = true;
+    _places.clear();
     _touched.clear();
     _applyOps(ops, keys, -1, hold: false);
-    // Another run's handles are other nodes.
-    if (_newRun) _places.clear();
-    _places.removeWhere((handle, _) => !_nodes.containsKey(handle));
     for (final e in own.entries) {
       final n = _nodes[e.key.handle];
       if (n == null) continue;

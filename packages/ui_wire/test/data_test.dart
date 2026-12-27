@@ -18,7 +18,7 @@ void main() {
     );
     expect(valuesJson, File('test/conformance/values.json').readAsStringSync());
     final files = [
-      for (final directory in ['view', '1.2/view'])
+      for (final directory in ['view', '1.2/view', '1.3/view'])
         ...Directory('test/conformance/$directory')
             .listSync()
             .whereType<File>(),

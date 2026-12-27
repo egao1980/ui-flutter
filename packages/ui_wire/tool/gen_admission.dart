@@ -36,7 +36,7 @@ void main() {
   // The suite as Dart constants, for tests on a platform with no files.
   String literal(String text) => jsonEncode(text).replaceAll(r'$', r'\$');
   final files = [
-    for (final directory in ['view', '1.2/view'])
+    for (final directory in ['view', '1.2/view', '1.3/view'])
       ...Directory('test/conformance/$directory')
           .listSync()
           .whereType<File>()
@@ -62,7 +62,7 @@ void main() {
     )
     ..writeln()
     ..writeln(
-      '/// File name to text, for every script of `view/` and `1.2/view/`.',
+      '/// File name to text, for every script of `view/`, `1.2/view/` and `1.3/view/`.',
     )
     ..writeln('const Map<String, String> viewScripts = {');
   for (final f in files) {

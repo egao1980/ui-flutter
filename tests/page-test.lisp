@@ -277,6 +277,108 @@ there."
          "the run filed it, and the page shows that")
      (save-screenshot page (page-name page "dropped")))))
 
+(defclass article ()
+  ()
+  (:documentation "A text that wraps, as wide as its container, and a line right under it."))
+
+(defparameter *article-words*
+  "A text of some length wraps where the window is narrow, and then it needs more lines and so more height than it needs in a window that is wide enough to hold all of it at once, which this one is not when it is resized.")
+
+(defmethod ui:ui-init ((program article)) nil)
+
+(defmethod ui:ui-update ((program article) model message)
+  (declare (ignore message))
+  model)
+
+(defmethod ui:ui-view ((program article) model)
+  (declare (ignore model))
+  (ui:window (list (layout:constrained
+                    (list (ui:text *article-words* :key "words") (ui:text "The end" :key "end"))
+                    :key "box"
+                    :constraints '((= (layout:left "words") 0) (= (layout:top "words") 0)
+                                   (= (layout:right "words") (layout:width :self))
+                                   (= (layout:left "end") 40)
+                                   (= (layout:top "end") (+ (layout:bottom "words") 8)))))
+             :key "main" :title "Article"))
+
+(defun call-with-laid-out-page (program executable function)
+  "Call FUNCTION with a PAGE of PROGRAM, whose run solves its constraints for each view, and
+with a function that returns the messages of rectangles so far, the newest first."
+  (let* ((run (headless:make-headless-ui program))
+         (layouts nil)
+         (sent '())
+         (endpoint (wire:make-wire-endpoint
+                    run :after-turn (lambda (lost)
+                                      (dolist (view lost)
+                                        (layout:repeat-view-layouts layouts view))
+                                      (layout:update-view-layouts layouts)))))
+    (setf layouts (layout:make-view-layouts
+                   run (lambda (view commit rectangles)
+                         (push rectangles sent)
+                         (wire:wire-send-layout endpoint view commit rectangles))))
+    (unwind-protect
+         (ufl:with-served-shell (served endpoint)
+           (call-with-served-page served run endpoint executable
+                                  (lambda (page) (funcall function page (lambda () sent)))))
+      (ui:ui-stop run))))
+
+(defun resize-page (page width height)
+  (browser:cdp-call (page-browser page) "Emulation.setDeviceMetricsOverride"
+                    (list :width width :height height :device-scale-factor 1 :mobile nil)))
+
+(defun quiet-p (page sent &key (seconds 1.5))
+  "True when the run of PAGE has nothing more to say about places for SECONDS."
+  (let ((before (length (funcall sent))))
+    (page-until page (constantly nil) :timeout seconds)
+    (= before (length (funcall sent)))))
+
+(deftest the-run-places-what-wraps-in-the-page
+  (with-page-prerequisites (build browsers)
+    (dolist (executable browsers)
+      (testing (pathname-name executable)
+        (call-with-laid-out-page
+         (make-instance 'article) executable
+         (lambda (page sent)
+           (flet ((end-at (width)
+                    (resize-page page width 600)
+                    (page-until page (lambda () (funcall sent)))
+                    (let ((before (length (funcall sent))))
+                      (page-until page (lambda () (> (length (funcall sent)) before)) :timeout 3)
+                      (ok (quiet-p page sent) (format nil "~D wide: it comes to rest" width))
+                      (ok (<= (- (length (funcall sent)) before) 5)
+                          (format nil "~D wide: ~D messages of places" width
+                                  (- (length (funcall sent)) before))))
+                    (centre-of page "The end")))
+             (ok (page-until page (lambda () (page-attached-p page))))
+             (ok (enable-semantics page))
+             (ok (page-shows page "The end"))
+             (let* ((wide (end-at 1100)) (narrow (end-at 420)) (again (end-at 1100)))
+               (ok (> (second narrow) (+ (second wide) 20))
+                   "in a narrow window the text wraps, and the line under it goes down")
+               (ok (equal wide again) "and back")
+               (save-screenshot page (page-name page "laid-out")))
+             (ok (null (page-exceptions page)) "the page threw nothing"))))))))
+
+(deftest the-layout-gallery-in-the-page
+  (with-page-prerequisites (build browsers)
+    (dolist (executable browsers)
+      (loop for (name . label) in '((:workbench . "Editor") (:dialog . "Cancel"))
+            do (testing (format nil "~A, ~(~A~)" (pathname-name executable) name)
+                 (call-with-laid-out-page
+                  (layout-gallery:gallery-program name) executable
+                  (lambda (page sent)
+                    (ok (page-until page (lambda () (page-attached-p page))))
+                    (ok (enable-semantics page))
+                    (ok (page-shows page label))
+                    (dolist (width '(1100 300 900))
+                      (resize-page page width 600)
+                      (page-until page (constantly nil) :timeout 1)
+                      (ok (quiet-p page sent) (format nil "~D wide: it comes to rest" width)))
+                    (ok (funcall sent) "the run said places")
+                    (ok (> (first (centre-of page label)) 200) "in a row, not in a stack")
+                    (ok (null (page-exceptions page)) "the page threw nothing")
+                    (save-screenshot page (page-name page (string-downcase name))))))))))
+
 (defun press (page key code number &key ctrl text)
   "Press and release the key of PAGE's keyboard that is KEY and CODE in the DOM, NUMBER its
 virtual-key code, with TEXT what it types."

@@ -6,7 +6,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_flutter/ui_flutter.dart';
-import 'package:ui_wire/ui_wire.dart';
 
 import 'rig.dart';
 
@@ -94,12 +93,13 @@ void main() {
   Map<String, Object?> told() => {for (final r in reports()) ...r};
 
   Future<void> answer(WidgetTester tester, Map<int, List<int>> places) async {
-    rig.view.takeLayout(rig.commit, {
-      for (final MapEntry(key: handle, value: [left, top, width, height])
-          in places.entries)
-        handle: (left: left, top: top, width: width, height: height),
+    await rig.send({
+      'type': 'layout',
+      'commit': rig.commit,
+      'rectangles': [
+        for (final e in places.entries) [e.key, e.value],
+      ],
     });
-    await tester.pump();
     await tester.pump();
   }
 
@@ -456,23 +456,18 @@ void main() {
       expect(rig.events(), hasLength(1));
     });
 
-    testWidgets('of another run is forgotten, of this one kept', (
-      tester,
-    ) async {
+    testWidgets('a tree starts without any', (tester) async {
       final ops = board([text(3, 'x')]);
       await begin(tester, ops);
       await answer(tester, {
         3: [100, 50, 200, 40],
       });
       await rig.tree(ops, keys: keys);
-      expect(inBox(tester, find.text('x')).left, 100);
-
-      final (ours, theirs) = MemoryChannel.pair();
-      rig.suite = ours;
-      rig.view.connect(theirs);
-      await rig.welcome(minor: 3, run: 'r2');
-      await rig.tree(ops, keys: keys);
       expect(inBox(tester, find.text('x')).left, 0);
+      await answer(tester, {
+        3: [30, 50, 200, 40],
+      });
+      expect(inBox(tester, find.text('x')).left, 30);
     });
   });
 
@@ -599,11 +594,5 @@ void main() {
     await begin(tester, board([text(3, 'x')]));
     await resize(tester, 700, 600);
     await tester.pumpWidget(const SizedBox());
-  });
-
-  test('a place for a node that is not there is no place', () {
-    final view = WireView(minor: 3)
-      ..takeLayout(1, {9: (left: 0, top: 0, width: 1, height: 1)});
-    expect(view.placeOf(9), isNull);
   });
 }
