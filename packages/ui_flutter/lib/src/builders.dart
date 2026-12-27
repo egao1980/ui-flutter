@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:ui_wire/ui_wire.dart';
 
 import 'assets.dart';
+import 'constrained.dart';
 import 'controls.dart';
 import 'lists.dart';
 import 'node.dart';
@@ -20,6 +21,9 @@ import 'text_field.dart';
 final Map<String, NodeBuilder> standardBuilders = {
   'window': _window,
   'stack': _stack,
+  'constrained': (c) => isPlaced(c.store, c.node)
+      ? constrainedBuilder(c, gap: gapOf(c))
+      : _stack(c),
   'grid': _grid,
   'card': _card,
   'details': _details,
@@ -84,9 +88,16 @@ bool _overlay(NodeContext c, WireNode n) {
   return name == 'dialog' || name == 'alert' || name == 'file-chooser';
 }
 
+bool _isOnly(NodeContext c) =>
+    c.store.view.tree
+        .where((n) => c.store.catalog.widgetOf(n) != 'nothing')
+        .length ==
+    1;
+
 Widget _window(NodeContext c) {
   final menus = <Widget>[];
   final body = <Widget>[];
+  int? placed;
   final overlays = <Widget>[];
   for (final n in c.node.children) {
     if (_overlay(c, n)) {
@@ -97,6 +108,7 @@ Widget _window(NodeContext c) {
       // A context menu: shown at the nodes that name it.
       continue;
     } else {
+      if (isPlaced(c.store, n)) placed ??= body.length;
       body.add(c.childOf(n));
     }
   }
@@ -120,12 +132,19 @@ Widget _window(NodeContext c) {
           children: [
             ...menus,
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: _gap,
-                  children: body,
+              child: LayoutBuilder(
+                builder: (context, box) => SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: ListenableBuilder(
+                    listenable: c.store.roots,
+                    builder: (context, _) => WindowColumn(
+                      viewport: box.maxHeight - 32,
+                      gap: _gap,
+                      // The first container of the only window fills it.
+                      fill: _isOnly(c) ? placed : null,
+                      children: body,
+                    ),
+                  ),
                 ),
               ),
             ),

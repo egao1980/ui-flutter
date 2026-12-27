@@ -29,8 +29,8 @@ void main() {
         if ((r as List)[0] == 'view') r.sublist(1),
     ];
     expect(viewAdmissionTable, theirs);
-    expect(viewAdmissionTable.length, 68);
-    expect((protocol['admission'] as List).length, 119);
+    expect(viewAdmissionTable.length, 72);
+    expect((protocol['admission'] as List).length, 126);
   });
 
   test(

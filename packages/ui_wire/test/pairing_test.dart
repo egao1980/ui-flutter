@@ -31,8 +31,8 @@ Map<String, Object?> welcome({
 }
 
 void main() {
-  test('this end speaks 1.2', () {
-    expect(wireVersion, [1, 2]);
+  test('this end speaks 1.3', () {
+    expect(wireVersion, [1, 3]);
   });
 
   test('the keys of 1.1 are written after those of 1.0', () {
@@ -64,7 +64,7 @@ void main() {
       'versions': [1],
       'class': 'full',
       'token': 't',
-      'minor': 2,
+      'minor': 3,
     });
   });
 
@@ -75,7 +75,7 @@ void main() {
       'type': 'hello',
       'versions': [1],
       'class': 'full',
-      'minor': 2,
+      'minor': 3,
       'pairing': code,
     });
     expect(view.askedToPair, isTrue);

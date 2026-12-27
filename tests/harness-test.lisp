@@ -460,10 +460,11 @@
 (deftest the-view-scripts-against-the-dart-end
   (with-toolchain (dart)
     (ufl:with-harness-process (process :dart dart)
-      (loop for (directory names) in `(("view" ,*view-scripts*) ("1.2/view" ,*view-scripts-1.2*))
-            do (dolist (name names)
-                 (let ((path (format nil "~A/~A.json" directory name)))
-                   (ok-against-dart process path (file-json (copied-file path))))))
+      (loop for (directory names) in `(("view" ,*view-scripts*) ("1.2/view" ,*view-scripts-1.2*)
+                                       ("1.3/view" ,*view-scripts-1.3*))
+                  do (dolist (name names)
+                       (let ((path (format nil "~A/~A.json" directory name)))
+                         (ok-against-dart process path (file-json (copied-file path))))))
       (ok (ufl:harness-process-alive-p process) "one process played them all"))))
 
 (deftest the-player-sees-what-the-dart-end-does

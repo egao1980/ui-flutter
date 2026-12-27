@@ -11,6 +11,7 @@ import 'package:ui_wire/ui_wire.dart';
 
 import 'builders.dart';
 import 'closed_words.dart';
+import 'constrained.dart';
 import 'held_drag.dart';
 import 'node.dart';
 import 'services.dart';
@@ -72,6 +73,7 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
   int _shown = 0;
   late Listenable _listen;
   late HeldDrag _held;
+  LayoutReports? _layouts;
 
   UiStore get store => widget.store;
 
@@ -82,6 +84,7 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
     _listen = Listenable.merge([store.roots, store.link]);
     _listen.addListener(_changed);
     _held = HeldDrag(store, () => _window);
+    _layouts = widget.reportFacts ? LayoutReports(store) : null;
     store.onNotice = _notice;
     WidgetsBinding.instance.addObserver(this);
   }
@@ -96,6 +99,8 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
       _listen = Listenable.merge([store.roots, store.link])
         ..addListener(_changed);
       store.onNotice = _notice;
+      _layouts?.dispose();
+      _layouts = widget.reportFacts ? LayoutReports(store) : null;
       final before = _held;
       _held = HeldDrag(store, () => _window);
       // The widgets below let go of it in this frame.
@@ -111,6 +116,7 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
     if (store.onNotice == _notice) store.onNotice = null;
     _settling?.cancel();
     _held.dispose();
+    _layouts?.dispose();
     super.dispose();
   }
 
@@ -217,6 +223,7 @@ class _UiViewState extends State<UiView> with WidgetsBindingObserver {
       builders: _builders,
       services: widget.services,
       held: _held,
+      layouts: _layouts,
       child: LayoutBuilder(
         builder: (context, box) {
           _report(_measure(context, box));

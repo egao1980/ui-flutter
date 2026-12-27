@@ -1,5 +1,5 @@
 /// The conformance player: plays a script of ui-wire's suite
-/// (`tests/conformance/view/*.json`, `1.2/view/` and `gallery/`) against a view end, as the README of
+/// (`tests/conformance/view/*.json`, `1.2/view/`, `1.3/view/` and `gallery/`) against a view end, as the README of
 /// ui-wire says under "Running the scripts against an end in another
 /// language".
 library;

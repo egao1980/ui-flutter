@@ -1,6 +1,6 @@
-# Copied from egao1980/ui-wire 0.11.0, tests/conformance/, commit 643ba8823ff9073f7754fdd02c8364795a5f41da.
+# Copied from egao1980/ui-wire 0.13.0, tests/conformance/, commit 2247e890beed270de4ef6115a2d94132d1d9a40a.
 # sha256  path (LF line ends). The Lisp side holds these against the installed ui-wire.
-65358d521ffecd3f0638f105377adea5418f4923b5fb042de43e42f2ddb7a1b3  protocol.json
+567506a45d77680901fd505b2f8e1b2038265c0c2871feaec6e5c908fec10ecf  protocol.json
 bb7cedeb00e547f61cd2fe3b5356426626944e6abd6ce7b3e31a41437af567bf  values.json
 c9ba8a19f431d186a11862f54a77611817e81a46890f92863ee09c8f8c4adec6  view/away-outbox.json
 b3191f15c5b4e72f0a02bbe681711ad54901555740b45fb157f481b85c8c8fe5  view/connecting-drop.json
@@ -22,6 +22,7 @@ bee7939c7eea1d913aece731a6402b0b642a94ffccfd71d0c9aa81f2a1be6e50  view/refused-v
 f121f82d104a57346b5faf1613268c2120053e6d3e791785574ec1abfccdb44e  view/reports.json
 364059ddf554cfefd9ef87a0b7d6fdcc6efcb823df90e17b11dbd283f5ab2b8d  view/return-expired.json
 849c4047a3ec8186940d67570d46b869a90e6750f5c27fd335ab1680f51088a5  view/return-replay.json
+5efbdf0fdff07f888a40e0a95648e88fb1441b6927db19891bb60d3ac51c2ad5  view/return-report.json
 48cdab3f5c01f25e9c37434567ecf643c26fdbd6add71f240f161354c048ca12  view/return-revoked.json
 39cc67c4eb8ca321c2284e14e5f143aed4db64946f642b2bdea9091fdfded51c  view/session-expired.json
 cb286ec1bc38f8ff1adad35fe0694ac2f91bac3aa514501e7a4dc83bb6174036  view/session-revoked.json
@@ -33,6 +34,11 @@ b2d8ea9fd0d73552fcc2c6836b810b7563fdd53707290594e6cafaa3d5920f46  1.2/view/class
 abe97ad351a61877f0a1a7302809f0a11fc06ebd513043284483a03501060bfc  1.2/view/drop-source-new-run.json
 4d0a5813256bfd42226a2288a2674c522dc4eee9b7c65ec621d84b288cb09612  1.2/view/drop-source-older.json
 2c9d7eabf699d946e398598b96377fed58960c5bfa1e54052dce2bfbd19a7d9f  1.2/view/drop-source.json
+089053c936fbb0b2b9fe250bf5c6ac0fb989a3a8f631f3b7a53ad0ceaf433d42  1.3/view/layout.json
+f84d815dd262fae51005971466d0b27bdb93854e253c73f3ab09044248c34215  1.3/view/layout-frames.json
+577bd16ca839ef0033310fea6f00b3e093ad8c5e0c4e1fe4711f572197717671  1.3/view/layout-malformed.json
+67042533a0455c1df45f7b31adef8592472632b15829bfb3203fa5b7ca76da6f  1.3/view/layout-older.json
+8f983537aa2629a80f0d1456312678db35c9ecfd15b2be1ddfd0f7bf33f303eb  1.3/view/layout-unknown.json
 ac0deb76be973a6968b4da88d48dfd1b4e1693667684923e4364beb7cc55016a  gallery/browser.json
 704f487d883ac43320893ba66079b12f4aef7bed7d438abca028edcf8002066b  gallery/catalog.json
 6edd59838e8d02259a0de31ecc9e72f31100c0e1e318a7f3df67f729c0db7c5c  gallery/clock.json

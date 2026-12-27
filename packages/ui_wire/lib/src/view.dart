@@ -5,6 +5,7 @@ library;
 
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'admission.dart';
 import 'assets.dart';
@@ -61,6 +62,45 @@ final class FireOutcome {
   final int? id;
   @override
   String toString() => id == null ? status : '$status $id';
+}
+
+/// What a view reported, by key: said again on every return.
+class _Reported<T> {
+  /// How many are kept.
+  static const int most = 1024;
+
+  /// In the order they came first, each with when it was reported last.
+  final Map<String, (T, int, {bool gone})> _all = {};
+  int _clock = 0;
+
+  bool get isEmpty => _all.isEmpty;
+  Iterable<String> get keys => _all.keys;
+  List<T> get values => [for (final (value, _, gone: _) in _all.values) value];
+
+  /// Keeps [value] as the last one of [key]. Beyond [most] the one reported
+  /// longest ago goes, and one that is [gone] before any that is not: names
+  /// that come and go do not drive out those that stay.
+  void put(String key, T value, {bool gone = false}) {
+    _all[key] = (value, _clock++, gone: gone);
+    if (_all.length <= most) return;
+    MapEntry<String, (T, int, {bool gone})>? out;
+    for (final e in _all.entries) {
+      final before =
+          out == null ||
+          (e.value.gone == out.value.gone
+              ? e.value.$2 < out.value.$2
+              : e.value.gone);
+      if (before) out = e;
+    }
+    _all.remove(out!.key);
+  }
+
+  /// Another [value] for a [key] that is here, as old as it was.
+  void replace(String key, T value) {
+    if (_all[key] case (_, final at, :final gone)) {
+      _all[key] = (value, at, gone: gone);
+    }
+  }
 }
 
 class _Event {
@@ -218,11 +258,15 @@ class WireView {
   final List<_Reporter> _reporters = [];
   final Map<String, Object?> _held = {};
 
-  final LinkedHashMap<String, (Object?, Object?)> _awayFacts = LinkedHashMap();
-  final LinkedHashMap<String, (List<Object?>, Map<String, Object?>)>
-  _awayNotes = LinkedHashMap();
-  final LinkedHashMap<String, (List<Object?>, Map<String, Object?>)> _notes =
-      LinkedHashMap();
+  final _Reported<(Object?, Object?)> _facts = _Reported();
+  final _Reported<(List<Object?>, Map<String, Object?>)> _notes = _Reported();
+
+  /// The notes said again on this channel, by key, that the view did not make
+  /// anew since. The run's word on them counts.
+  final Set<String> _saidAgain = {};
+
+  /// Whether the run sent its restoration record on this channel.
+  bool _recordCame = false;
   List<(List<Object?>, Map<String, Object?>)> _record = const [];
 
   bool _resyncAsked = false;
@@ -274,7 +318,36 @@ class WireView {
   Map<String, String> get assets => Map.unmodifiable(_assets);
 
   /// Whether the run speaks 1.2 on this channel.
-  bool get _speaks2 => minor >= 2 && (_version?[1] ?? 0) >= 2;
+  bool get _speaks2 => _spoken >= 2;
+
+  /// The minor both ends speak on this channel.
+  int get _spoken => math.min(minor, _version?[1] ?? 0);
+
+  /// Whether the run says where the children of a `constrained` container go
+  /// (1.3). Sizes are of use to no other.
+  bool get saysPlaces => _spoken >= 3;
+
+  /// Where the run last put the node [handle], or null. A tree starts without
+  /// any.
+  WirePlace? placeOf(int handle) => saysPlaces ? _places[handle] : null;
+  final Map<int, WirePlace> _places = {};
+
+  void _onLayout(int commit, Map<int, WirePlace> places) {
+    // Of a tree that is not here yet: the run says all again after its frame.
+    if (commit > (_commit ?? -1)) return;
+    for (final MapEntry(key: handle, value: place) in places.entries) {
+      final n = _nodes[handle];
+      if (n == null) continue;
+      _places[handle] = place;
+      if (n.parent case final container?) _touched.add(container.handle);
+    }
+    _layouts++;
+    _changed = true;
+  }
+
+  /// How many `layout` messages were taken.
+  int get layouts => _layouts;
+  int _layouts = 0;
 
   /// The offline table the run sent last.
   List<OfflineRule> get rules => List.unmodifiable(_rules);
@@ -324,8 +397,23 @@ class WireView {
       for (final e in _ancestors.entries)
         if (_nodes.values.any((n) => n.nodeClass == e.key)) [e.key, e.value],
     ],
+    'rectangles': [for (final n in _roots) ..._placesBelow(n)],
     'tree': [for (final n in _roots) _nodeJson(n)],
   };
+
+  List<Object?> _placesBelow(WireNode n) => [
+    if (_places[n.handle] case (
+      :final left,
+      :final top,
+      :final width,
+      :final height,
+    ))
+      [
+        encodeValue(n.keyPath),
+        [left, top, width, height],
+      ],
+    for (final c in n.children) ..._placesBelow(c),
+  ];
 
   Map<String, Object?> _nodeJson(WireNode n) => {
     'class': {r'$sym': n.nodeClass},
@@ -448,7 +536,7 @@ class WireView {
       text,
       packages: packages,
       maxSize: maxMessageSize,
-      minor: _speaks2 ? 2 : 1,
+      minor: _spoken,
     );
     final (what, of) = switch (inbound) {
       MalformedInbound() => ('malformed', null),
@@ -492,7 +580,21 @@ class WireView {
           for (final e in m['entries'] as List)
             e as (List<Object?>, Map<String, Object?>),
         ];
+        // The first on a channel is what the run held when the view came. A
+        // later one says that an entry another wrote stays.
+        if (_recordCame) {
+          for (final entry in _record) {
+            final key = jsonEncode(encodeValue(entry.$1));
+            if (_saidAgain.contains(key)) _notes.replace(key, entry);
+          }
+        }
+        _recordCame = true;
         _changed = true;
+      case 'layout':
+        _onLayout(
+          m['commit'] as int,
+          (m['rectangles'] as Map).cast<int, WirePlace>(),
+        );
       case 'ping':
         _send('pong', {'n': m['n']});
       default:
@@ -525,6 +627,8 @@ class WireView {
     _link = WireLink.connected;
     _resyncAsked = false;
     _awaitingFrame = true;
+    _recordCame = false;
+    _saidAgain.clear();
     _changed = true;
   }
 
@@ -640,6 +744,7 @@ class WireView {
     _nodes.clear();
     _roots.clear();
     _treeReplaced = true;
+    _places.clear();
     _touched.clear();
     _applyOps(ops, keys, -1, hold: false);
     for (final e in own.entries) {
@@ -704,6 +809,7 @@ class WireView {
 
   void _forget(WireNode n) {
     _nodes.remove(n.handle);
+    _places.remove(n.handle);
     for (final c in n.children) {
       _forget(c);
     }
@@ -738,22 +844,15 @@ class WireView {
       }
       _outbox = kept;
     }
-    if (_awayFacts.isNotEmpty) {
-      _send('facts', {
-        'facts': [
-          for (final (name, value) in _awayFacts.values)
-            [encodeValue(name), encodeValue(value)],
-        ],
-      });
-      _awayFacts.clear();
-    }
-    if (_awayNotes.isNotEmpty) {
+    // What was sent on a channel that broke may never have been read.
+    if (!_facts.isEmpty) _sayFacts(_facts.values);
+    if (!_notes.isEmpty) {
+      _saidAgain.addAll(_notes.keys);
       _send('restoration', {
         'entries': [
-          for (final (path, state) in _awayNotes.values) _entry(path, state),
+          for (final (path, state) in _notes.values) _entry(path, state),
         ],
       });
-      _awayNotes.clear();
     }
     if (_sent.isNotEmpty || _outbox.isNotEmpty) {
       for (final e in _outbox) {
@@ -954,34 +1053,44 @@ class WireView {
   }
 
   /// Notes restoration state for the node at [keyPath]: names to wire data.
-  /// Connected, it is sent at once; else on the return, the last state per
-  /// key path.
+  /// Connected, it is sent at once. Every return says the last state of each
+  /// key path again.
   void note(List<Object?> keyPath, Map<String, Object?> state) {
     final key = jsonEncode(encodeValue(keyPath));
-    final entry = (List<Object?>.of(keyPath), Map<String, Object?>.of(state));
-    _notes[key] = entry;
-    if (_link == WireLink.connected &&
-        _send('restoration', {
-          'entries': [_entry(keyPath, state)],
-        })) {
-      return;
+    final entry = _entry(keyPath, state);
+    _notes.put(key, (List.of(keyPath), Map.of(state)));
+    _saidAgain.remove(key);
+    if (_link == WireLink.connected) {
+      _send('restoration', {
+        'entries': [entry],
+      });
     }
-    _awayNotes[key] = entry;
   }
 
   /// Reports a view fact. A null value retracts it. Connected, it is sent at
-  /// once; else on the return, the last value per name.
-  void setFact(Object? name, Object? value) {
-    if (_link == WireLink.connected &&
-        _send('facts', {
-          'facts': [
-            [encodeValue(name), encodeValue(value)],
-          ],
-        })) {
-      return;
+  /// once. Every return says the last value of each name again.
+  void setFact(Object? name, Object? value) => setFacts([(name, value)]);
+
+  /// Reports several facts, (name, value) each, in one message, so that the
+  /// run sees them together.
+  void setFacts(List<(Object?, Object?)> facts) {
+    if (facts.isEmpty) return;
+    final keys = [for (final (name, _) in facts) jsonEncode(encodeValue(name))];
+    for (final (_, value) in facts) {
+      encodeValue(value);
     }
-    _awayFacts[jsonEncode(encodeValue(name))] = (name, value);
+    for (final (i, fact) in facts.indexed) {
+      _facts.put(keys[i], fact, gone: fact.$2 == null);
+    }
+    if (_link == WireLink.connected) _sayFacts(facts);
   }
+
+  void _sayFacts(List<(Object?, Object?)> facts) => _send('facts', {
+    'facts': [
+      for (final (name, value) in facts)
+        [encodeValue(name), encodeValue(value)],
+    ],
+  });
 
   /// Closes the view on purpose: `bye`, and the channel is closed.
   void close() {

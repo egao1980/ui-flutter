@@ -15,6 +15,7 @@ class Rig {
     this.builders = const {},
     this.services = ViewServices.none,
     Catalog? catalog,
+    int? minor,
   }) {
     final (ours, theirs) = MemoryChannel.pair();
     suite = ours;
@@ -22,6 +23,7 @@ class Rig {
     view = WireView(
       capabilities: cat.capabilities,
       reportedProp: cat.reportedProp,
+      minor: minor,
     );
     store = UiStore(view, catalog: cat);
     view.connect(theirs);
@@ -79,10 +81,14 @@ class Rig {
     await tester.pump(const Duration(milliseconds: 200));
   }
 
-  Future<void> welcome({int minor = 0, List<Object?>? assets}) => send({
+  Future<void> welcome({
+    int minor = 0,
+    List<Object?>? assets,
+    String run = 'r1',
+  }) => send({
     'type': 'welcome',
     'version': [1, minor],
-    'run': 'r1',
+    'run': run,
     'view': 1,
     'class': 'full',
     'commit': 1,

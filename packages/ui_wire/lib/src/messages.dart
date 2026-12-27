@@ -1,12 +1,15 @@
-/// Messages of wire version 1.2: the table, reading and writing.
+/// Messages of wire version 1.3: the table, reading and writing.
 library;
 
 import 'dart:convert';
 
 import 'values.dart';
 
+/// Where a child of a `constrained` container goes, in its container.
+typedef WirePlace = ({int left, int top, int width, int height});
+
 /// The wire version this end speaks: `[major, minor]`.
-const List<int> wireVersion = [1, 2];
+const List<int> wireVersion = [1, 3];
 
 /// One row of the message table.
 final class MessageSpec {
@@ -58,6 +61,7 @@ const List<MessageSpec> wireMessageTypes = [
   ),
   MessageSpec('results', 'to-view', ['results'], []),
   MessageSpec('link', 'to-view', ['link'], ['reason']),
+  MessageSpec('layout', 'to-view', ['commit', 'rectangles'], []),
   MessageSpec('restoration', 'both', ['entries'], ['replace']),
   MessageSpec('ping', 'both', [], ['n']),
   MessageSpec('pong', 'both', [], ['n']),
@@ -269,8 +273,8 @@ final class WireMessage extends Inbound {
 /// [MalformedInbound]. [packages] are the Lisp packages a `create` may name
 /// a class of (null: any); a class of another package is malformed, as a
 /// symbol that does not exist is at a Lisp end, unless the frame tells what it
-/// is a kind of. [minor] is that of the channel's `welcome`: a key of a later
-/// minor is not read. A `welcome` says its own.
+/// is a kind of. [minor] is that of the channel's `welcome`: a type or a key
+/// of a later minor is not read. A `welcome` says its own.
 Inbound decodeMessage(
   String text, {
   Set<String>? packages,
@@ -287,7 +291,9 @@ Inbound decodeMessage(
   if (json is! Map || json['type'] is! String) return MalformedInbound(text);
   final type = json['type'] as String;
   final spec = _spec(type);
-  if (spec == null) return UnknownInbound(type);
+  if (spec == null || (type == 'layout' && minor != null && minor < 3)) {
+    return UnknownInbound(type);
+  }
   try {
     final fields = <String, Object?>{};
     for (final k in spec.required) {
@@ -339,6 +345,15 @@ String _str(Object? v, String what) =>
     v is String ? v : _bad('$what is no string');
 List<Object?> _list(Object? v, String what) =>
     v is List ? v : _bad('$what is no array');
+
+/// An integer of less than 2^53, and not under [least].
+int _whole(Object? v, String what, {int? least}) {
+  final n = _int(v, what);
+  const most = 9007199254740992;
+  return n < most && n > -most && (least == null || n >= least)
+      ? n
+      : _bad('$what is out of range');
+}
 
 Object? _field(String type, String key, Object? v) {
   switch ((type, key)) {
@@ -444,6 +459,23 @@ Object? _field(String type, String key, Object? v) {
       ];
     case ('restoration', 'replace'):
       return v == true;
+    case ('layout', 'commit'):
+      return _whole(v, key, least: 0);
+    case ('layout', 'rectangles'):
+      final places = <int, WirePlace>{};
+      for (final row in _list(v, key)) {
+        if (row case [final handle, [final x, final y, final w, final h]]) {
+          places[_whole(handle, 'handle', least: 1)] = (
+            left: _whole(x, 'left'),
+            top: _whole(y, 'top'),
+            width: _whole(w, 'width', least: 0),
+            height: _whole(h, 'height', least: 0),
+          );
+        } else {
+          _bad('a rectangle is no handle and four numbers');
+        }
+      }
+      return places;
     case ('ping', 'n'):
     case ('pong', 'n'):
       return v;

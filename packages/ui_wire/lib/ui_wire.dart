@@ -1,4 +1,4 @@
-/// The view end of ui-wire 1.2 in Dart. No Flutter, no `dart:io` here: the
+/// The view end of ui-wire 1.3 in Dart. No Flutter, no `dart:io` here: the
 /// same library runs on the VM, in a desktop shell and in a browser
 /// (JavaScript or WebAssembly).
 library;

@@ -20,6 +20,7 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
     (append (list "protocol.json" "values.json")
             (under "view" *view-scripts*)
             (under "1.2/view" *view-scripts-1.2*)
+            (under "1.3/view" *view-scripts-1.3*)
             (under "gallery" *gallery-names*))))
 
 (deftest the-manifest-names-the-suite-of-a-view-end
@@ -42,6 +43,8 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
         "the view scripts of 1.0 and 1.1")
     (ok (same-names-p (conf:conformance-scripts :end :view :minor 2) *view-scripts-1.2*)
         "the view scripts of 1.2")
+    (ok (same-names-p (conf:conformance-scripts :end :view :minor 3) *view-scripts-1.3*)
+        "the view scripts of 1.3")
     (ok (same-names-p (conf:conformance-gallery-sessions) *gallery-names*)
         "the gallery sessions")))
 
@@ -66,6 +69,7 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
 
 (deftest the-copy-holds-nothing-else
   (loop for (directory names) in `(("view/" ,*view-scripts*) ("1.2/view/" ,*view-scripts-1.2*)
+                                   ("1.3/view/" ,*view-scripts-1.3*)
                                    ("gallery/" ,*gallery-names*))
         do (ok (equal (sort (mapcar #'pathname-name
                                     (uiop:directory-files (copied-file directory) "*.json"))
