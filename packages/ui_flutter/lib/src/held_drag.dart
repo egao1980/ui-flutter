@@ -127,7 +127,13 @@ class HeldDrag extends ChangeNotifier {
 
   /// After a drop: what got the focus back, and the nodes to look for when the
   /// run builds something else in its place.
-  ({FocusNode stop, int node, int target})? _watch;
+  ({FocusNode stop, int node, int target})? _watched;
+  ({FocusNode stop, int node, int target})? get _watch => _watched;
+  set _watch(({FocusNode stop, int node, int target})? watch) {
+    _watched?.stop.removeListener(_stopChanged);
+    _watched = watch;
+    watch?.stop.addListener(_stopChanged);
+  }
 
   /// The key that ended the drag, while it is down: its repeats are for nobody.
   LogicalKeyboardKey? _spent;
@@ -143,6 +149,7 @@ class HeldDrag extends ChangeNotifier {
   @override
   void dispose() {
     _over = true;
+    _watch = null;
     store.changes.removeListener(_treeChanged);
     _forgetWords?.cancel();
     _focus.dispose();
@@ -346,6 +353,12 @@ class HeldDrag extends ChangeNotifier {
   /// written as a sentence begins.
   static String _sentence0(String name) => name == 'an item' ? 'An item' : name;
 
+  /// The person took the pointer: where the focus goes is theirs.
+  void _pressed() {
+    _watch = null;
+    letGo();
+  }
+
   void letGo({bool refocus = true}) {
     if (!holding) return;
     _end(refocus: refocus);
@@ -447,6 +460,25 @@ class HeldDrag extends ChangeNotifier {
       _watch = null;
       _focusIn(watch.target);
     }
+  }
+
+  /// A browser takes the focus off an element that is moved in its page, as
+  /// the node is when the run puts it in its new place. Nobody else has it
+  /// then, and it goes back, once and while the words of the drop are there.
+  void _stopChanged() {
+    final stop = _watch!.stop;
+    if (stop.hasFocus || stop.parent == null) return;
+    _watch = null;
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (_words.isEmpty ||
+        FocusManager.instance.primaryFocus is! FocusScopeNode ||
+        (life != null && life != AppLifecycleState.resumed)) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_over && !holding && stop.parent != null) stop.requestFocus();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   /// Gives the focus to the first thing in the node [handle] that takes it.
@@ -589,7 +621,7 @@ class HeldDragLayer extends StatelessWidget {
     onKeyEvent: (_, event) => held._passing(event),
     child: Listener(
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => held.letGo(),
+      onPointerDown: (_) => held._pressed(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

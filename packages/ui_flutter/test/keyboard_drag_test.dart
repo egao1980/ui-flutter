@@ -667,6 +667,50 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(focused('row a'), isTrue);
+      // The way back goes from where it is now.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await press(tester, tab);
+      expect(focused('row b'), isTrue);
+      await press(tester, tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(focused('OK'), isTrue);
+    });
+
+    testWidgets('a browser drops the focus of what the run moved: it is back', (
+      tester,
+    ) async {
+      await begin(tester, board());
+      await put(tester);
+      await rig.result(1, 'applied');
+      await rig.ops([
+        ['insert', 2, 3, 2],
+      ], seen: 1);
+      await tester.pump();
+      // As the web engine does when the element with the focus is moved.
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pump();
+      await tester.pump();
+      expect(focused('row a'), isTrue);
+
+      // Once, and not against the person.
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pump();
+      await tester.pump();
+      expect(focused('row a'), isFalse);
+    });
+
+    testWidgets('a press of the pointer after a drop keeps the focus off', (
+      tester,
+    ) async {
+      await begin(tester, board());
+      await put(tester);
+      await rig.result(1, 'applied');
+      await tester.pump();
+      await tester.tapAt(const Offset(400, 400));
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pump();
+      await tester.pump();
+      expect(focused('row a'), isFalse);
     });
 
     testWidgets('the run builds it anew: the focus goes to the target', (

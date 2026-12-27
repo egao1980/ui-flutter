@@ -22,6 +22,10 @@ const dragUrl = String.fromEnvironment('UI_WIRE_DRAG_URL');
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    WidgetsApp.debugAllowBannerOverride = false;
+    addTearDown(() => WidgetsApp.debugAllowBannerOverride = true);
+  });
 
   Future<void> hold(WidgetTester tester, int ms) async {
     final clock = Stopwatch()..start();
