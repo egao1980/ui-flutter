@@ -39,11 +39,20 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
   (dolist (entry (manifest-entries))
     (destructuring-bind (path . sum) entry
       (testing path
-        (ok (string= sum (sha256 (installed-conformance-file path)))
-            "the manifest has the sum of the file of the loaded ui-wire")
-        (ok (string= sum (sha256 (repo-file (format nil "packages/ui_wire/test/conformance/~A"
-                                                    path))))
-            "the copy has the sum of the manifest")))))
+        (let* ((installed (installed-conformance-file path))
+               (copy (repo-file (format nil "packages/ui_wire/test/conformance/~A" path)))
+               (protocols (and (string= path "protocol.json")
+                               (list (file-json installed) (file-json copy)))))
+          (ok (string= sum (sha256 copy)) "the copy has the sum of the manifest")
+          (if (and protocols
+                   (not (apply #'same-json-p
+                               (mapcar (lambda (json) (member-of json "version")) protocols))))
+              ;; A later minor only adds optional keys: what an end does stays the same.
+              (ok (apply #'same-json-p
+                         (mapcar (lambda (json) (member-of json "admission")) protocols))
+                  "the loaded ui-wire is of another minor, with the same admission table")
+              (ok (string= sum (sha256 installed))
+                  "the manifest has the sum of the file of the loaded ui-wire")))))))
 
 (deftest the-copy-holds-nothing-else
   (ok (equal (sort (mapcar #'pathname-name
