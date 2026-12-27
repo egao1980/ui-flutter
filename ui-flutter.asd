@@ -1,5 +1,5 @@
 (defsystem "ui-flutter"
-  :version "0.12.0"
+  :version "0.12.1"
   :author "Nikolai Matiushev"
   :license "MIT"
   :description "A Flutter view end for ui-protocol over ui-wire: the Lisp side (the conformance harness for the Dart end, launching the shell, serving the web shell beside the wire)."
@@ -36,9 +36,11 @@
                (:version "ui-wire" "0.13.0")
                "ui-wire/conformance"
                "ui-wire/ws"
-               (:version "ui-protocol" "0.14.0")
+               (:version "ui-protocol" "0.28.0")
                "ui-protocol/headless"
                "ui-protocol/gallery"
+               "ui-protocol/commands"
+               "command-protocol"
                (:version "ui-layout" "0.7.0")
                "ui-layout/gallery"
                (:version "encoding-protocol" "0.21.0")
@@ -63,6 +65,7 @@
                (:file "launch-test")
                (:file "serve-test")
                (:file "page-test")
+               (:file "approval-page-test")
                (:file "dart-suite-test")
                (:file "idle-test")
                (:file "live-test")

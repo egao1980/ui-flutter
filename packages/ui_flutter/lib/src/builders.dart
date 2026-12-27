@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ui_wire/ui_wire.dart';
 
+import 'alert.dart';
 import 'assets.dart';
 import 'constrained.dart';
 import 'controls.dart';
@@ -48,7 +49,7 @@ final Map<String, NodeBuilder> standardBuilders = {
   'menu-item': _menuItem,
   'menu-separator': (c) => const Divider(height: 1),
   'dialog': _dialog,
-  'alert': _alert,
+  'alert': AlertQuestion.new,
   'collection': collectionBuilder,
   'link': linkBuilder,
   'file-chooser': fileChooserBuilder,
@@ -588,49 +589,6 @@ Widget _dialog(NodeContext c) {
               ),
             ),
           ),
-        ),
-      ),
-    ],
-  );
-}
-
-Widget _alert(NodeContext c) {
-  final buttons = c.prop('buttons');
-  final actions = <Widget>[];
-  if (buttons is List && buttons.isNotEmpty) {
-    // Each button has a handler in the run. The event names the button; it
-    // is `button` for all of them, so no `on-button` prop stands for it.
-    final usable = c.store.usable(c.node, 'button');
-    for (final b in buttons) {
-      final label = display(pairOf(b).$1);
-      actions.add(
-        TextButton(
-          onPressed: usable
-              ? () => c.store.fire(c.node, 'button', [label])
-              : null,
-          child: Text(label),
-        ),
-      );
-    }
-  } else {
-    actions.add(
-      TextButton(onPressed: c.firing('close'), child: const Text('OK')),
-    );
-  }
-  return Stack(
-    children: [
-      const ModalBarrier(color: Colors.black45, dismissible: false),
-      Center(
-        child: AlertDialog(
-          icon: switch (c.keyword('kind')) {
-            'question' => const Icon(Icons.help_outline),
-            'warning' => const Icon(Icons.warning_amber),
-            'error' => const Icon(Icons.error_outline),
-            _ => const Icon(Icons.info_outline),
-          },
-          title: c.flag('title') ? Text(c.text('title')!) : null,
-          content: Text(c.text('text') ?? ''),
-          actions: actions,
         ),
       ),
     ],
