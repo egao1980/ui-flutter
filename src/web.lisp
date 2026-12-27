@@ -135,6 +135,33 @@ time; only the icons may be a day old."
 is for CanvasKit, 'unsafe-inline' for the style elements the engine writes; connect-src 'self'
 takes in the WebSocket of the same host and port.")
 
+(defun asset-origin-p (origin)
+  "True when ORIGIN is http:// or https:// with a host and at most a port after it."
+  (and (shell-url-p origin '("http://" "https://"))
+       (let ((end (url-host-end origin (+ 3 (search "://" origin)))))
+         (or (= end (length origin))
+             (and (char= #\: (char origin end))
+                  (< (1+ end) (length origin))
+                  (every (lambda (character) (find character "0123456789"))
+                         (subseq origin (1+ end))))))))
+
+(defun checked-asset-origins (origins)
+  "ORIGINS without those that are none, for each of which ASSET-ORIGIN-ERROR was signalled."
+  (loop for origin in origins
+        if (asset-origin-p origin)
+          collect origin
+        else do (cerror "Serve without this origin." 'asset-origin-error :origin origin)))
+
+(defun policy-with-origins (policy origins)
+  "The Content-Security-Policy POLICY with ORIGINS among the sources of its connect-src: the
+page fetches an asset. A policy without a connect-src is left as it is."
+  (format nil "~{~A~^;~}"
+          (loop for directive in (uiop:split-string policy :separator ";")
+                for name = (string-left-trim " " directive)
+                collect (if (uiop:string-prefix-p "connect-src " name)
+                            (format nil "~A~{ ~A~}" directive origins)
+                            directive))))
+
 (defun failed-answer (request condition)
   "The answer when a file could not be read, such as one a build is writing. CONDITION goes to
 whoever runs the server, as a warning; the client gets a fixed text."
@@ -144,9 +171,9 @@ whoever runs the server, as a warning; the client gets a fixed text."
         (list :content-type "text/plain; charset=utf-8" :cache-control "no-store")
         (list "Internal Server Error")))
 
-(defun web-build-app (build)
+(defun web-build-app (build asset-origins)
   "The Clack app of the files of BUILD, a checked directory, with the headers of every answer,
-that of a failure too."
+that of a failure too. The page may fetch from ASSET-ORIGINS, checked ones."
   (middleware-backend-clack:clack-app
    (middleware-protocol:make-handler
     '(middleware-headers:response-headers-handler middleware-protocol:error-handler
@@ -154,7 +181,8 @@ that of a failure too."
     :app (middleware-static:static-files-app build :cache-control #'shell-cache-control
                                                    :etag :stat)
     :error-function #'failed-answer
-    :response-headers (list :content-security-policy *shell-content-security-policy*
+    :response-headers (list :content-security-policy
+                            (policy-with-origins *shell-content-security-policy* asset-origins)
                             :x-content-type-options "nosniff"
                             :referrer-policy "no-referrer"))))
 
@@ -186,29 +214,34 @@ opened to it when the listener's HOSTS name it."
   "True while SERVED listens."
   (ui-wire.ws:wire-listener-running-p (served-shell-listener served)))
 
-(defun serve-shell (endpoint &rest options &key (build (find-web-build))
+(defun serve-shell (endpoint &rest options &key (build (find-web-build)) asset-origins
                                              host port hosts origins on-accept backend)
   "Serve the web build in BUILD under / and the wire of ENDPOINT under /ws, on one port, and
-return a started SERVED-SHELL. The other keys are those of UI-WIRE.WS:MAKE-WIRE-LISTENER, with
-its defaults (HOST \"127.0.0.1\", PORT 0: any free one).
+return a started SERVED-SHELL. ASSET-ORIGINS are the origins, such as
+\"https://assets.example\", of the assets ENDPOINT declares: the page may fetch from its own
+origin and from these. A server on another origin also has to allow the page's (CORS). The
+other keys are those of UI-WIRE.WS:MAKE-WIRE-LISTENER, with its defaults (HOST \"127.0.0.1\",
+PORT 0: any free one).
 
 Checked in this order: BUILD is a directory with an index.html (WEB-BUILD-NOT-FOUND, restart
-USE-VALUE), it is self-contained (WEB-BUILD-NOT-SELF-CONTAINED, restart CONTINUE), then what
-the listener checks and the bind, whose conditions pass through: off loopback
-UI-WIRE.WS:WIRE-LISTENER-OPEN for an endpoint that authenticates nobody, and
-WIRE-LISTENER-CLEARTEXT for one with a credential store, since this server has no TLS (both
-with the restart CONTINUE). Nothing is left listening when this does not return."
+USE-VALUE), it is self-contained (WEB-BUILD-NOT-SELF-CONTAINED, restart CONTINUE), each of
+ASSET-ORIGINS is one (ASSET-ORIGIN-ERROR, restart CONTINUE), then what the listener checks and
+the bind, whose conditions pass through: off loopback UI-WIRE.WS:WIRE-LISTENER-OPEN for an
+endpoint that authenticates nobody, and WIRE-LISTENER-CLEARTEXT for one with a credential
+store, since this server has no TLS (both with the restart CONTINUE). Nothing is left
+listening when this does not return."
   (declare (ignore host port hosts origins on-accept backend))
   (let* ((build (checked-web-build build))
+         (asset-origins (checked-asset-origins asset-origins))
          ;; The listener tells an option not given from NIL, so it gets the ones given. The
          ;; page looks for its wire under /ws and nowhere else.
          (listener (apply #'ui-wire.ws:make-wire-listener endpoint
-                          :app (web-build-app build) :path "/ws"
-                          (uiop:remove-plist-key :build options)))
+                          :app (web-build-app build asset-origins) :path "/ws"
+                          (uiop:remove-plist-keys '(:build :asset-origins) options)))
          (served nil))
     (unwind-protect
          (progn (ui-wire.ws:start-wire-listener listener)
-                (setf served (make-instance 'served-shell :listener listener :build build)))
+           (setf served (make-instance 'served-shell :listener listener :build build)))
       (unless served (ui-wire.ws:stop-wire-listener listener)))))
 
 (defun stop-served-shell (served)

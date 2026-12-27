@@ -9,13 +9,29 @@ Contract: [ui.md, the Flutter view end](https://github.com/egao1980/cl-stack/blo
 | Part | Language | Holds | State |
 |------|----------|-------|-------|
 | `packages/ui_wire` | Dart, no Flutter | wire values and messages, channels, the view end, the conformance player | see its README |
-| `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the node classes ui-protocol 0.9.2's gallery uses, checked against sessions recorded in Lisp; see its README |
+| `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the node classes ui-protocol's gallery uses, checked against ui-wire's gallery sessions; see its README |
 | `app/` | Dart, Flutter | the shell: Windows, macOS and Linux desktops, and the web | connects to a run over a WebSocket; what was built and run where: [below](#the-desktop-shells) |
-| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.8.0; see below |
+| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, the conformance harness for the Dart end | 0.9.0; see below |
 
 ## Secrets
 
 A field marked `:a11y (:secret t)`, or below a node that is, shows marks as a person types; a `textarea` too (0.6.0), one mark a character. Its text is not copied, not read by a screen reader and not learned by a keyboard. It needs a run on ui-protocol 0.14.0 or later, which puts the mark on every node below a secret container.
+
+## Pictures, drag and drop, and classes of your own (0.9.0, wire 1.2)
+
+With ui-wire 0.9.0 or later on the run's side:
+
+- **Pictures.** The `source` of an `image` and the `name` of an `icon` are names. The run declares where they are, and the view loads those and nothing else:
+
+  ```lisp
+  (ui-wire:make-wire-endpoint *run* :assets '(("logo" . "https://assets.example/logo.png")))
+  ```
+
+  A request has no cookie, token or referrer, and a redirect is not followed. A name that is not declared, an address in `source`, and a picture that is missing, too large (8 MiB), too slow (20 s) or no picture show the placeholder with the `alt` text. For the page, see [the origins of the assets](#the-web-shell).
+- **Drag and drop.** A node with `drag` can be dragged to one with `on-drop` in the same view: at once with a mouse or a pen, after a long press with a finger. The first quarter of a child stands for `:before`, the last for `:after`, the rest for `:on`. The run learns which node was dragged. There is no way to drag with the keyboard, so give the action another way in too. Drops from other programs, `on-drop` of a window and a drag to another view are not served.
+- **Classes of your own.** A class the view does not know is drawn as its nearest known ancestor, which the run tells with the first node of it. Without one it is a stack or a placeholder, as before.
+
+A run on an older ui-wire gets what it got before: no assets, no source, no ancestors.
 
 ## The Lisp side
 
@@ -23,14 +39,7 @@ A field marked `:a11y (:secret t)`, or below a node that is, shows marks as a pe
 
 ### Golden sessions
 
-A golden session is a program of ui-protocol's gallery run with its script, with every message between the run and a view written down as a script of ui-wire's conformance suite. There are ten, in `packages/ui_wire/test/golden/`. `ui_wire` plays them against its view, `ui_flutter` against a mounted `UiView`, and the Lisp suite holds `catalog.json` against them.
-
-The files are generated. After a change of ui-protocol or ui-wire, write them again and look at the diff:
-
-```lisp
-(ui-flutter:write-golden-sessions)               ; all ten, into packages/ui_wire/test/golden/
-(ui-flutter:record-golden-session :counter)      ; one, as a JSON tree
-```
+They are ui-wire's now, as gallery sessions. 0.9.0 has no `golden-session-names`, `record-golden-session`, `golden-session-text`, `golden-sessions-directory`, `golden-session-pathname`, `write-golden-sessions`, `golden-session-unknown` or `form-fields`. Load `ui-wire/sessions` and use `gallery-session-names`, `record-gallery-session`, `gallery-session-text`, `gallery-sessions-directory`, `gallery-session-pathname`, `write-gallery-sessions` and `gallery-session-unknown` of the package `ui-wire.sessions`. `form-fields` has no successor.
 
 ### The conformance harness
 
@@ -110,13 +119,14 @@ Then serve it beside the wire of an endpoint (ui-wire's `wire-endpoint`), on one
   …)                                                   ; stopped on every way out
 ```
 
-The page takes the wire from its own origin and connects at once, unless a pairing link opened it. `serve-shell` looks for the build in `:build`, else in `ui-flutter:*web-build*`, else in `app/build/web/`. Its other keys (`:host`, `:port`, `:hosts`, `:origins`, `:on-accept`, `:backend`) are those of ui-wire's `make-wire-listener`. With `:host "0.0.0.0"` or `"::"` it listens on every address, and the two URLs name the loopback address, which a browser on this machine can open; put `"127.0.0.1"` (or `"::1"`) in `:hosts` too, or the wire refuses that page.
+The page takes the wire from its own origin and connects at once, unless a pairing link opened it. `serve-shell` looks for the build in `:build`, else in `ui-flutter:*web-build*`, else in `app/build/web/`. `:asset-origins` is below. Its other keys (`:host`, `:port`, `:hosts`, `:origins`, `:on-accept`, `:backend`) are those of ui-wire's `make-wire-listener`. With `:host "0.0.0.0"` or `"::"` it listens on every address, and the two URLs name the loopback address, which a browser on this machine can open; put `"127.0.0.1"` (or `"::1"`) in `:hosts` too, or the wire refuses that page.
 
 This server speaks cleartext. For an endpoint with a credential store and a `:host` or one of `:hosts` off loopback, `serve-shell` passes on ui-wire's `wire-listener-cleartext`, and nothing listens. Put a proxy that ends TLS in front (or mount the listener's app in a server with TLS) and take the restart `continue` for that one call.
 
 - **The build is checked first.** No `index.html`: `web-build-not-found` (restart `use-value`). A file of the loader, the program or CanvasKit missing, a build made without `--no-web-resources-cdn`, which would ask a CDN, or a `flutter_bootstrap.js` of your own that sets `canvasKitBaseUrl` or names an `http:` or `https:` address: `web-build-not-self-contained` (restart `continue`: serve it anyway). `(ui-flutter:web-build-problems directory)` gives the list. It is a look at the text, not a proof.
 - **Caching.** Every file is `no-cache` with an `ETag`, so a browser asks again and gets a 304; the icons may be kept for a day.
 - **Policy.** Every file is sent with `ui-flutter:*shell-content-security-policy*`, read when `serve-shell` is called: scripts, styles, fonts and connections of the page's own origin only.
+- **The origins of the assets** (0.9.0). The page fetches a declared asset, so the policy has to name its origin: `(ui-flutter:serve-shell endpoint :asset-origins '("https://assets.example"))` adds it to `connect-src`. An origin is `http://` or `https://` with a host and at most a port; anything else is `asset-origin-error` (restart `continue`: serve without it). A server on another origin also has to send `Access-Control-Allow-Origin`. Without either the placeholder is shown. The desktop shells need neither.
 - **A file that cannot be read**, because a build is writing it, is a 500 with the same headers, `no-store` and a fixed text. The reason is a warning in the server's log.
 
 `launch-shell :target :web` checks the URL and hands it to process-protocol's `open-url`: the system's program for URLs gets it as its only added argument, and the value is `T` (0.7.0; before, a `shell` around the opener's process). `process-protocol:*url-opener*` names another program. One that is not there or fails is `process-protocol:url-opener-error`, restart `use-value`. `ui-flutter:*url-opener*` and `find-url-opener` are gone, and `:executable` is the desktop shell's only (`shell-option-error`).

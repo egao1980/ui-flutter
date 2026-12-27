@@ -74,14 +74,6 @@ order of the members of their objects."
   (flet ((canonical (tree) (json:encode (json:decode (json:encode tree)))))
     (string= (canonical a) (canonical b))))
 
-(defun without-states (session)
-  "SESSION, a decoded golden session, without its state steps and without its setup."
-  (list (cons "name" (member-of session "name"))
-        (cons "end" (member-of session "end"))
-        (cons "steps" (remove-if (lambda (step) (member "state" (member-names step)
-                                                         :test #'string=))
-                                 (member-of session "steps")))))
-
 ;;; ---- The conformance scripts ----
 
 (defparameter *view-scripts*
@@ -93,9 +85,13 @@ order of the members of their objects."
     "pairing-refused" "return-expired" "return-revoked" "session-expired" "session-revoked")
   "The scripts of ui-wire's suite for a view end.")
 
-(defun copied-script (name)
-  "The pathname of the copy of the view script NAME in packages/ui_wire."
-  (repo-file (format nil "packages/ui_wire/test/conformance/view/~A.json" name)))
+(defparameter *view-scripts-1.2*
+  '("assets" "assets-older" "classes" "drop-source" "drop-source-new-run" "drop-source-older")
+  "The scripts of wire 1.2 for a view end.")
+
+(defun copied-file (relative)
+  "The pathname of the copy of RELATIVE, a file of ui-wire's suite, in packages/ui_wire."
+  (repo-file (concatenate 'string "packages/ui_wire/test/conformance/" relative)))
 
 (defun installed-conformance-file (relative)
   "The pathname of RELATIVE (protocol.json, view/NAME.json) in the suite of the ui-wire
@@ -103,15 +99,18 @@ that is loaded."
   (asdf:system-relative-pathname "ui-wire/conformance"
                                  (format nil "tests/conformance/~A" relative)))
 
-;;; ---- The golden sessions ----
+(defparameter *gallery-names*
+  '("counter" "form" "todo" "browser" "windows" "clock" "unlabelled" "catalog" "vocabulary"
+    "selection")
+  "The gallery sessions of ui-wire's suite.")
 
-(defparameter *golden-names*
-  '(:counter :form :todo :browser :windows :clock :unlabelled :catalog :vocabulary :selection)
-  "The sessions of the contract, in order.")
+(defun gallery-session (name)
+  "The decoded copy of the gallery session NAME."
+  (file-json (copied-file (format nil "gallery/~A.json" name))))
 
-(defun committed-session (name)
-  "The decoded golden session NAME as it is in the repository."
-  (file-json (ufl:golden-session-pathname name)))
+(defun class-of-name (wire-name)
+  "The class name (a symbol) a wire class name stands for."
+  (wire:wire-datum (list (cons "$sym" wire-name))))
 
 (defun session-frames (session)
   "The frames the run sent in SESSION, in order."
@@ -121,7 +120,7 @@ that is loaded."
           collect message))
 
 (defstruct (recorded (:constructor make-recorded (class)))
-  "What the golden sessions show of a node class: its wire name, every prop name a create
+  "What the gallery sessions show of a node class: its wire name, every prop name a create
 or a set of a node of the class carries, and whether a node of the class got a child."
   class (props '()) (parent-p nil))
 

@@ -167,6 +167,34 @@ NIL and the channel when that did not happen."
                                           :test #'string=)))
         "no directive names a host, a scheme with hosts behind it, or a wildcard")))
 
+(deftest the-origins-of-the-assets
+  ;; The page fetches an asset, so its origin is one of connect-src and of nothing else.
+  (flet ((policy (port) (policy-directives (header (http port "/") "content-security-policy"))))
+    (with-small-site (served port :asset-origins '("https://assets.example"
+                                                   "http://127.0.0.1:8090" "http://[::1]:80"))
+      (let ((directives (policy port))
+            (default (policy-directives ufl:*shell-content-security-policy*)))
+        (ok (equal '("'self'" "https://assets.example" "http://127.0.0.1:8090" "http://[::1]:80")
+                   (sources directives "connect-src")))
+        (ok (equal (remove "connect-src" default :key #'car :test #'string=)
+                   (remove "connect-src" directives :key #'car :test #'string=))
+            "every other directive is that of before")))
+    (with-small-site (served port)
+      (ok (equal '("'self'") (sources (policy port) "connect-src")) "without them: the origin"))
+    (dolist (bad '("https://assets.example/" "https://assets.example/logo.png" "assets.example"
+                   "https://*.example" "https:" "https://" "*" "ws://assets.example"
+                   "https://assets.example; script-src *" "https://assets.example *"
+                   "https://ada:s3cret@assets.example" "https://assets.example:"
+                   "https://assets.example:8x" nil 7))
+      (let ((seen nil))
+        (handler-bind ((ufl:asset-origin-error
+                         (lambda (condition) (setf seen condition) (continue condition))))
+          (with-small-site (served port :asset-origins (list bad))
+            (ok (equal '("'self'") (sources (policy port) "connect-src"))
+                (format nil "~S is no origin; CONTINUE serves without it" bad))))
+        (ok (and seen (equal bad (ufl:asset-origin-error-origin seen))))
+        (ok (not (search "s3cret" (princ-to-string seen))) "the report does not repeat it")))))
+
 (deftest the-headers-of-every-answer
   (with-small-site (served port)
     (let* ((etag (header (http port "/index.html") "etag"))

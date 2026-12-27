@@ -15,14 +15,18 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
 
 (defun suite-paths ()
   "The files of the suite a view end needs, as the manifest names them."
-  (cons "protocol.json"
-        (mapcar (lambda (name) (format nil "view/~A.json" name)) *view-scripts*)))
+  (flet ((under (directory names)
+           (mapcar (lambda (name) (format nil "~A/~A.json" directory name)) names)))
+    (append (list "protocol.json" "values.json")
+            (under "view" *view-scripts*)
+            (under "1.2/view" *view-scripts-1.2*)
+            (under "gallery" *gallery-names*))))
 
 (deftest the-manifest-names-the-suite-of-a-view-end
   (let ((entries (manifest-entries)))
     (ok (equal (sort (mapcar #'car entries) #'string<)
                (sort (suite-paths) #'string<))
-        "protocol.json and the 25 view scripts, nothing else")
+        "the protocol, the values, the view scripts and the gallery sessions, nothing else")
     (ok (every (lambda (entry)
                  (and (= 64 (length (cdr entry)))
                       (every (lambda (ch) (digit-char-p ch 16)) (cdr entry))
@@ -31,16 +35,22 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
         "each sum is 64 lower-case hex digits")))
 
 (deftest the-installed-ui-wire-has-these-scripts
-  (ok (equal (sort (mapcar #'pathname-name (conf:conformance-scripts :end :view)) #'string<)
-             (sort (copy-list *view-scripts*) #'string<))
-      "the view scripts of the loaded ui-wire are the 25 of its 0.7.0"))
+  (flet ((same-names-p (pathnames names)
+           (equal (sort (mapcar #'pathname-name pathnames) #'string<)
+                  (sort (copy-list names) #'string<))))
+    (ok (same-names-p (conf:conformance-scripts :end :view) *view-scripts*)
+        "the view scripts of 1.0 and 1.1")
+    (ok (same-names-p (conf:conformance-scripts :end :view :minor 2) *view-scripts-1.2*)
+        "the view scripts of 1.2")
+    (ok (same-names-p (conf:conformance-gallery-sessions) *gallery-names*)
+        "the gallery sessions")))
 
 (deftest the-copy-is-the-installed-suite
   (dolist (entry (manifest-entries))
     (destructuring-bind (path . sum) entry
       (testing path
         (let* ((installed (installed-conformance-file path))
-               (copy (repo-file (format nil "packages/ui_wire/test/conformance/~A" path)))
+               (copy (copied-file path))
                (protocols (and (string= path "protocol.json")
                                (list (file-json installed) (file-json copy)))))
           (ok (string= sum (sha256 copy)) "the copy has the sum of the manifest")
@@ -55,12 +65,13 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
                   "the manifest has the sum of the file of the loaded ui-wire")))))))
 
 (deftest the-copy-holds-nothing-else
-  (ok (equal (sort (mapcar #'pathname-name
-                           (uiop:directory-files
-                            (repo-file "packages/ui_wire/test/conformance/view/") "*.json"))
-                   #'string<)
-             (sort (copy-list *view-scripts*) #'string<))
-      "view/ of the copy has these scripts and no other"))
+  (loop for (directory names) in `(("view/" ,*view-scripts*) ("1.2/view/" ,*view-scripts-1.2*)
+                                   ("gallery/" ,*gallery-names*))
+        do (ok (equal (sort (mapcar #'pathname-name
+                                    (uiop:directory-files (copied-file directory) "*.json"))
+                            #'string<)
+                      (sort (copy-list names) #'string<))
+               (format nil "~A of the copy has its files and no other" directory))))
 
 (defun pubspec-version (relative)
   (member-of (yaml:decode (file-text (repo-file relative))) "version"))

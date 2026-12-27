@@ -34,15 +34,6 @@ CAUSE says why it did not start. NAME is the path given, else the place of this 
                      (tool-not-found-name condition)
                      (shell-not-found-cause condition)))))
 
-;;; ---- Golden sessions ----
-
-(define-condition golden-session-unknown (ui-flutter-error)
-  ((name :initarg :name :reader golden-session-unknown-name))
-  (:documentation "NAME is no golden session. Restart USE-VALUE: another name.")
-  (:report (lambda (condition stream)
-             (format stream "~S is no golden session (see GOLDEN-SESSION-NAMES)."
-                     (golden-session-unknown-name condition)))))
-
 ;;; ---- The harness process ----
 
 (define-condition harness-copy-error (ui-flutter-error)
@@ -171,3 +162,10 @@ WEB-BUILD-PROBLEMS found. Restart CONTINUE: serve it anyway.")
              (format stream "The web build in ~A is not self-contained (~{~A~^, ~}). Build it with flutter build web --release --no-web-resources-cdn."
                      (web-build-error-directory condition)
                      (web-build-not-self-contained-problems condition)))))
+
+(define-condition asset-origin-error (ui-flutter-error)
+  ((origin :initarg :origin :reader asset-origin-error-origin))
+  (:documentation "ORIGIN, of the :ASSET-ORIGINS of SERVE-SHELL, is no origin: http:// or
+https://, a host and, if need be, a port, with nothing after it. The report does not repeat
+it. Restart CONTINUE: serve without it.")
+  (:report "An asset origin is http:// or https:// with a host and, if need be, a port, and nothing after it."))
