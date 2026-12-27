@@ -5,6 +5,8 @@
                     (#:wire #:ui-wire) (#:conf #:ui-wire.conformance) (#:wws #:ui-wire.ws)
                     (#:ui #:ui-protocol) (#:gallery #:stack-ui-gallery)
                     (#:headless #:stack-ui-headless)
+                    (#:ui-cmd #:ui-protocol/commands)
+                    (#:cmd #:command-protocol)
                     (#:layout #:ui-layout)
                     (#:layout-gallery #:ui-layout/gallery)
                     (#:json #:json-protocol) (#:yaml #:yaml-protocol)

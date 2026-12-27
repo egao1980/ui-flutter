@@ -11,11 +11,19 @@ Contract: [ui.md, the Flutter view end](https://github.com/egao1980/cl-stack/blo
 | `packages/ui_wire` | Dart, no Flutter | wire values and messages, channels, the view end, the conformance player | see its README |
 | `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the node classes ui-protocol's gallery uses, checked against ui-wire's gallery sessions; see its README |
 | `app/` | Dart, Flutter | the shell: Windows, macOS and Linux desktops, and the web | connects to a run over a WebSocket; what was built and run where: [below](#the-desktop-shells) |
-| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, the conformance harness for the Dart end | 0.12.0; see below |
+| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, the conformance harness for the Dart end | 0.12.1; see below |
 
 ## Secrets
 
 A field marked `:a11y (:secret t)`, or below a node that is, shows marks as a person types; a `textarea` too (0.6.0), one mark a character. Its text is not copied, not read by a screen reader and not learned by a keyboard. It needs a run on ui-protocol 0.14.0 or later, which puts the mark on every node below a secret container.
+
+## Alerts (0.12.1)
+
+An alert has the focus when it appears, on its first button, so put the safe answer first. It starts there again when it asks something else: another `text`, `title`, `kind` or button list, a handler included, or the same words after an answer. A redraw that changes none of these leaves the choice where the person put it.
+
+A press answers the question that is drawn, once. After an answer the buttons wait until the run says what became of it; when the program keeps the alert, it can be answered again then. An answer whose result is lost with the connection is sent again on a return to the same run, and given up when another run is in its place.
+
+When someone else answers and the next question has the same words and the same handlers, the view is told of no change. Give each question a key of its own, or its number in the handlers.
 
 ## Pictures, drag and drop, and classes of your own (0.9.0, wire 1.2)
 

@@ -86,6 +86,10 @@ class UiStore {
     return bytes;
   });
 
+  /// Tells [onNotice] of the result of an event that was refused.
+  void tellRefusal(EventResult r) =>
+      onNotice?.call((kind: r.reason ?? 'refused', text: refusalText(r)));
+
   void _forgetAssets() {
     final declared = view.assets.values.toSet();
     _assets.removeWhere(
@@ -130,7 +134,7 @@ class UiStore {
       if (_waiting.remove(r.id) case final tell?) {
         tell(r);
       } else if (r.status == 'refused') {
-        onNotice?.call((kind: r.reason ?? 'refused', text: refusalText(r)));
+        tellRefusal(r);
       }
     }
     _any.tick();

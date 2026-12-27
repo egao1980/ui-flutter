@@ -71,6 +71,21 @@ void main() {
     );
   });
 
+  test('a node counts what the run set, also to an equal value', () {
+    final (view, suite) = connected();
+    final go = view.nodeAt(['w', 'go'])!;
+    expect(go.timesSet('label'), 0);
+    for (final commit in [2, 3]) {
+      suite.send(
+        '{"type":"frame","kind":"ops","commit":$commit,"from":${commit - 1},'
+        '"seen":0,"ops":[["set",3,"label","Go"]]}',
+      );
+    }
+    view.pump();
+    expect(go.timesSet('label'), 2);
+    expect(go.timesSet('enabled'), 0);
+  });
+
   test('a detached view fires nothing', () {
     final (view, _) = connected();
     view.close();

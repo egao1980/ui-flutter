@@ -50,6 +50,12 @@ final class WireNode {
   final List<WireNode> children = [];
   WireNode? parent;
 
+  final Map<String, int> _sets = {};
+
+  /// How often the run has set the prop [name] since it created the node. It
+  /// also counts a set to an equal value: another secret, told as redacted.
+  int timesSet(String name) => _sets[name] ?? 0;
+
   /// The keys from a root down to this node.
   List<Object?> get keyPath => [...?parent?.keyPath, key];
 }
@@ -770,6 +776,8 @@ class WireView {
           _nodes[handle] = n;
           _touched.add(handle);
         case SetOp(:final handle, :final prop, :final value):
+          final sets = _nodes[handle]!._sets;
+          sets[prop] = (sets[prop] ?? 0) + 1;
           if (hold && _waits(handle, prop, seen)) {
             _held[_heldKey(handle, prop)] = value;
           } else {
