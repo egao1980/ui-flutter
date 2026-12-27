@@ -57,6 +57,7 @@ WireView viewFromSetup(
     viewClass: (setup['class'] as String?) ?? 'full',
     principal: principal,
     token: setup['token'] as String?,
+    pairing: setup['pairing'] as String?,
     versions: [
       for (final v in (setup['versions'] as List?) ?? const [1]) v as int,
     ],

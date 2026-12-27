@@ -39,6 +39,7 @@
 ;;; in a fresh image of this Lisp: they are data here, never loaded.
 (defsystem "ui-flutter/tests"
   :depends-on ("ui-flutter"
+               (:version "ui-wire" "0.7.0")
                (:version "ui-wire" "0.6.0")
                "ui-wire/conformance"
                "ui-wire/ws"

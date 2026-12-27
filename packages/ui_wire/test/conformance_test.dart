@@ -21,8 +21,8 @@ class Tampered extends WireViewHarness {
 }
 
 void main() {
-  test('the suite has 15 scripts for the view end', () {
-    expect(viewScripts.length, 15);
+  test('the suite has 25 scripts for the view end', () {
+    expect(viewScripts.length, 25);
     for (final name in viewScripts.keys) {
       expect(script(name)['end'], 'view', reason: name);
     }

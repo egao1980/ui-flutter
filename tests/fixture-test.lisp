@@ -22,7 +22,7 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
   (let ((entries (manifest-entries)))
     (ok (equal (sort (mapcar #'car entries) #'string<)
                (sort (suite-paths) #'string<))
-        "protocol.json and the 15 view scripts, nothing else")
+        "protocol.json and the 25 view scripts, nothing else")
     (ok (every (lambda (entry)
                  (and (= 64 (length (cdr entry)))
                       (every (lambda (ch) (digit-char-p ch 16)) (cdr entry))
@@ -33,7 +33,7 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
 (deftest the-installed-ui-wire-has-these-scripts
   (ok (equal (sort (mapcar #'pathname-name (conf:conformance-scripts :end :view)) #'string<)
              (sort (copy-list *view-scripts*) #'string<))
-      "the view scripts of the loaded ui-wire are the 15 the contract names"))
+      "the view scripts of the loaded ui-wire are the 25 of its 0.7.0"))
 
 (deftest the-copy-is-the-installed-suite
   (dolist (entry (manifest-entries))
@@ -51,7 +51,7 @@ A line is 64 hex digits, two spaces and a path; a line that begins with # is a c
                             (repo-file "packages/ui_wire/test/conformance/view/") "*.json"))
                    #'string<)
              (sort (copy-list *view-scripts*) #'string<))
-      "view/ of the copy has the 15 scripts and no other"))
+      "view/ of the copy has these scripts and no other"))
 
 (defun pubspec-version (relative)
   (member-of (yaml:decode (file-text (repo-file relative))) "version"))

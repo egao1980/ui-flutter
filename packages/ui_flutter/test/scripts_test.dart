@@ -1,4 +1,4 @@
-// The trees of ui-wire's 15 view scripts, shown: each script is played
+// The trees of ui-wire's view scripts, shown: each script is played
 // against a wire view by ui_wire's player, and the view it leaves is
 // mounted. This holds that the widgets take those trees; the wire rules
 // themselves are ui_wire's tests.
