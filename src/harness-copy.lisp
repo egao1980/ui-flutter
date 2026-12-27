@@ -39,22 +39,15 @@
     ;; "sha256:" and the digits
     (subseq hash 7 23)))
 
-(defun ensure-file (root name octets)
-  "Make the file NAME under ROOT hold OCTETS, unless it does. It has them all or is as it was.
-Windows refuses to read or replace a file while another process that starts at the same time
-puts it there, so a failure is tried again for two seconds."
-  (let ((file (stack-pathlib:join root name)))
-    (loop for tries-left downfrom 40
-          do (handler-case
-                 (progn
-                   (unless (and (stack-pathlib:file-p file)
-                                (equal (stack-pathlib:octets-hash octets)
-                                       (stack-pathlib:content-hash file)))
-                     (stack-pathlib:write-bytes-beneath root name octets))
-                   (return))
-               (error (condition)
-                 (when (zerop tries-left) (error condition))
-                 (sleep 0.05))))))
+(defun ensure-files (root files)
+  "Make every file of FILES, (name . octets), hold its octets under the directory ROOT, unless
+it does. Each has them all or is as it was."
+  (stack-pathlib:mkdir root)
+  (loop for (name . octets) in files
+        for file = (stack-pathlib:join root name)
+        unless (and (stack-pathlib:file-p file)
+                    (equal (stack-pathlib:octets-hash octets) (stack-pathlib:content-hash file)))
+          do (stack-pathlib:write-bytes-beneath root name octets)))
 
 (defun harness-directory ()
   "The directory START-HARNESS-PROCESS runs the harness in: a copy of its program, whole when
@@ -67,10 +60,12 @@ can be deleted at any time no harness runs. HARNESS-COPY-ERROR when it cannot be
                      (format nil "~A-~A/"
                              (asdf:component-version (asdf:find-system "ui-flutter"))
                              (files-digest files)))))
-    (handler-case
-        (progn (stack-pathlib:mkdir directory)
-          (loop for (name . octets) in files
-                do (ensure-file directory name octets)))
-      (error (condition)
-        (error 'harness-copy-error :directory directory :cause condition)))
-    directory))
+    ;; Several may start at once, and one can fail over what another is just making: the
+    ;; directory, or on Windows a file. So a failure is tried again for two seconds.
+    (loop for tries-left downfrom 40
+          do (handler-case (progn (ensure-files directory files)
+                             (return directory))
+               (error (condition)
+                 (when (zerop tries-left)
+                   (error 'harness-copy-error :directory directory :cause condition))
+                 (sleep 0.05))))))
