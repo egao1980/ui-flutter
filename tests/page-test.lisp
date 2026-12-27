@@ -326,10 +326,12 @@ with a function that returns the messages of rectangles so far, the newest first
   (browser:cdp-call (page-browser page) "Emulation.setDeviceMetricsOverride"
                     (list :width width :height height :device-scale-factor 1 :mobile nil)))
 
-(defun quiet-p (page sent &key (seconds 1.5))
-  "True when the run of PAGE has nothing more to say about places for SECONDS."
+(defun quiet-p (page sent)
+  "True when the run of PAGE, a second after a resize, has nothing more to say about places.
+The height of a text that wraps comes one answer after its width."
+  (page-until page (constantly nil) :timeout 1)
   (let ((before (length (funcall sent))))
-    (page-until page (constantly nil) :timeout seconds)
+    (page-until page (constantly nil) :timeout 1.5)
     (= before (length (funcall sent)))))
 
 (deftest the-run-places-what-wraps-in-the-page
