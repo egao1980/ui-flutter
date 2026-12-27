@@ -166,6 +166,7 @@ WEB-BUILD-PROBLEMS found. Restart CONTINUE: serve it anyway.")
 (define-condition asset-origin-error (ui-flutter-error)
   ((origin :initarg :origin :reader asset-origin-error-origin))
   (:documentation "ORIGIN, of the :ASSET-ORIGINS of SERVE-SHELL, is no origin: http:// or
-https://, a host and, if need be, a port, with nothing after it. The report does not repeat
-it. Restart CONTINUE: serve without it.")
-  (:report "An asset origin is http:// or https:// with a host and, if need be, a port, and nothing after it."))
+https://, a host and, if need be, a port, with nothing after it. Or it is the URL of an asset
+the endpoint declares, and does not begin with one. The report does not repeat it. Restart
+CONTINUE: serve without it.")
+  (:report "An asset origin is http:// or https:// with a host and, if need be, a port, and nothing after it; the URL of a declared asset begins with one."))

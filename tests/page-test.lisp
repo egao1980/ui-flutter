@@ -188,21 +188,24 @@ the headers of each request to SEEN."
   (eq t (page-js page (format nil "[...document.querySelectorAll('flt-semantics-host [role=img]')].some(e => e.getAttribute('aria-label') === '~A')"
                               label))))
 
-(defun call-with-picture-page (build executable origins-p function)
+(defun call-with-picture-page (build executable allowed-p function)
   "Call FUNCTION with a PAGE of the gallery's vocabulary, whose image is an asset on another
-port, which the page may ask when ORIGINS-P; with the URL of the picture, and a function that
-returns the headers of the requests the other port got."
+port; with the URL of the picture, and a function that returns the headers of the requests the
+other port got. Unless ALLOWED-P, the policy has no connect-src, so the page may ask its own
+origin alone."
   (let ((requests '())
-        (picture (raw-octets (merge-pathnames "icons/Icon-192.png" build))))
+        (picture (raw-octets (merge-pathnames "icons/Icon-192.png" build)))
+        (ufl:*shell-content-security-policy*
+          (if allowed-p
+              ufl:*shell-content-security-policy*
+              "default-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; img-src 'self' data: blob:")))
     (with-gallery-run (other other-endpoint :counter)
       (wws:with-wire-listener (pictures other-endpoint
                                         :app (picture-app picture
                                                           (lambda (headers) (push headers requests))))
-        (let* ((origin (format nil "http://127.0.0.1:~D" (wws:wire-listener-port pictures)))
-               (url (concatenate 'string origin "/logo.png")))
+        (let ((url (format nil "http://127.0.0.1:~D/logo.png" (wws:wire-listener-port pictures))))
           (with-gallery-run (run endpoint :vocabulary :assets (list (cons "logo.png" url)))
-            (ufl:with-served-shell (served endpoint :build build
-                                                    :asset-origins (when origins-p (list origin)))
+            (ufl:with-served-shell (served endpoint :build build)
               (call-with-served-page
                served run endpoint executable
                (lambda (page) (funcall function page url (lambda () requests)))))))))))
