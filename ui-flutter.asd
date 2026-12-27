@@ -1,5 +1,5 @@
 (defsystem "ui-flutter"
-  :version "0.9.0"
+  :version "0.10.0"
   :author "Nikolai Matiushev"
   :license "MIT"
   :description "A Flutter view end for ui-protocol over ui-wire: the Lisp side (the conformance harness for the Dart end, launching the shell, serving the web shell beside the wire)."

@@ -17,6 +17,11 @@ typedef Connector = Future<WireChannel> Function(Uri uri);
 
 Future<WireChannel> _webSocket(Uri uri) => connectWebSocket(uri);
 
+/// How long a run may take to answer the hello before the shell tells the
+/// person that it has not. A run that is busy answers late, so nothing else
+/// happens then.
+const Duration helloLimit = Duration(seconds: 20);
+
 class ShellApp extends StatelessWidget {
   const ShellApp({
     super.key,
@@ -24,10 +29,15 @@ class ShellApp extends StatelessWidget {
     this.connector = _webSocket,
     this.retry = const [1, 2, 5, 10],
     this.pairings,
+    this.answerLimit = helloLimit,
   });
 
   final LaunchConfig config;
   final Connector connector;
+
+  /// After how long without an answer to the hello the person is asked whether
+  /// to wait on or go back, and again after each such time.
+  final Duration answerLimit;
 
   /// Seconds to wait before each try to return after the link dropped; the
   /// last one repeats.
@@ -54,6 +64,7 @@ class ShellApp extends StatelessWidget {
         connector: connector,
         retry: retry,
         pairings: pairings,
+        answerLimit: answerLimit,
       ),
     );
   }
@@ -66,7 +77,9 @@ class ShellHome extends StatefulWidget {
     required this.connector,
     required this.retry,
     this.pairings,
+    required this.answerLimit,
   });
+  final Duration answerLimit;
   final LaunchConfig config;
   final Connector connector;
   final List<int> retry;
@@ -105,6 +118,14 @@ class _ShellHomeState extends State<ShellHome> {
   Timer? _again;
   bool _closed = false;
 
+  /// Runs while a hello waits for its answer.
+  Timer? _answer;
+
+  /// How often [ShellHome.answerLimit] has passed for this hello, and whether
+  /// the person was told and has not chosen yet.
+  int _limitsPassed = 0;
+  bool _unanswered = false;
+
   @override
   void initState() {
     super.initState();
@@ -137,10 +158,51 @@ class _ShellHomeState extends State<ShellHome> {
   void _drop() {
     final store = _store;
     if (store == null) return;
+    _answered();
     store.link.removeListener(_linkChanged);
     if (store.view.link != WireLink.detached) store.view.close();
     store.dispose();
     _store = null;
+  }
+
+  /// Counts the time from a hello, or from the choice to wait on. Passing the
+  /// limit closes nothing and dials nothing: the code or token was sent, and a
+  /// second dial could waste it.
+  void _awaitAnswer() {
+    _answer?.cancel();
+    _answer = Timer(widget.answerLimit, () {
+      if (_closed) return;
+      setState(() {
+        _limitsPassed++;
+        _unanswered = true;
+      });
+    });
+  }
+
+  void _answered() {
+    _answer?.cancel();
+    _answer = null;
+    _limitsPassed = 0;
+    _unanswered = false;
+  }
+
+  void _keepWaiting() {
+    setState(() => _unanswered = false);
+    _awaitAnswer();
+  }
+
+  /// Back to the connect screen, with what became of what was sent.
+  void _goBack() {
+    final view = _store!.view;
+    final lost = view.askedToPair
+        ? ' The pairing code may be spent: ask for a new one.'
+        : view.paired
+        ? ' This device has to be paired again.'
+        : view.token != null
+        ? ' Give the token again to connect.'
+        : '';
+    _disconnect();
+    _failed('You went back before the run answered.$lost');
   }
 
   /// A pairing link sends nothing by itself: its code waits in its field for
@@ -246,6 +308,7 @@ class _ShellHomeState extends State<ShellHome> {
       _connecting = false;
       _tries = 0;
     });
+    _awaitAnswer();
     store.pump();
     // Closed before anybody listened.
     if (identical(store, _store) && view.link == WireLink.away) _linkChanged();
@@ -255,6 +318,12 @@ class _ShellHomeState extends State<ShellHome> {
     final store = _store;
     if (store == null || _closed) return;
     final view = store.view;
+    if (view.link == WireLink.connecting) {
+      _awaitAnswer();
+      return;
+    }
+    if (_unanswered) setState(() {});
+    _answered();
     if (view.link == WireLink.detached && view.refusal != null) {
       final (:title, :text) = closedWords(view);
       // A refused token is not kept.
@@ -332,6 +401,13 @@ class _ShellHomeState extends State<ShellHome> {
       builder: (context, _) => Stack(
         children: [
           UiView(store: store),
+          if (_unanswered)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _unansweredBar(context, store.view),
+            ),
           if (_notPaired && store.view.link != WireLink.detached)
             Positioned(
               left: 0,
@@ -352,6 +428,45 @@ class _ShellHomeState extends State<ShellHome> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _unansweredBar(BuildContext context, WireView view) {
+    final waited = widget.answerLimit * _limitsPassed;
+    final words = [
+      'The run took the connection and has not answered for ${waited.inSeconds} seconds. It may be busy.',
+      if (view.askedToPair)
+        'The pairing code was sent and may be spent.'
+      else if (view.token != null)
+        view.paired
+            ? 'The credential of this device was sent.'
+            : 'The token was sent.',
+      if (view.outbox.isNotEmpty)
+        'What you did meanwhile is kept, and lost if you go back.',
+    ].join(' ');
+    return Material(
+      color: Theme.of(context).colorScheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 16,
+          children: [
+            Semantics(liveRegion: true, child: Text(words)),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton(onPressed: _goBack, child: const Text('Go back')),
+                FilledButton(
+                  onPressed: _keepWaiting,
+                  child: const Text('Keep waiting'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:ui_wire/ui_wire.dart';
 
 import 'drag.dart';
+import 'held_drag.dart';
 import 'services.dart';
 import 'store.dart';
 
@@ -20,6 +21,7 @@ class UiScope extends InheritedWidget {
     required this.store,
     required this.builders,
     this.services = ViewServices.platform,
+    this.held,
     required super.child,
   });
 
@@ -31,6 +33,9 @@ class UiScope extends InheritedWidget {
   /// What the view does on its own machine: links, file dialogs.
   final ViewServices services;
 
+  /// The drag without a pointer of this view; null when it has none.
+  final HeldDrag? held;
+
   static UiScope of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<UiScope>()!;
 
@@ -38,7 +43,8 @@ class UiScope extends InheritedWidget {
   bool updateShouldNotify(UiScope old) =>
       old.store != store ||
       old.builders != builders ||
-      old.services != services;
+      old.services != services ||
+      old.held != held;
 }
 
 /// What a builder reads and does.
@@ -77,14 +83,7 @@ class NodeContext {
 
   /// A member of the plist `a11y`: `label`, `description`, `live`, `hidden`,
   /// `secret` or `merge`; or null.
-  Object? a11y(String name) {
-    final plist = node.props['a11y'];
-    if (plist is! List) return null;
-    for (var i = 0; i + 1 < plist.length; i += 2) {
-      if (plist[i] case Kw(name: final n) when n == name) return plist[i + 1];
-    }
-    return null;
-  }
+  Object? a11y(String name) => a11yOf(node, name);
 
   /// The widgets of the children, each with its handle as key.
   List<Widget> children() => [for (final c in node.children) childOf(c)];
@@ -117,6 +116,16 @@ class NodeContext {
   ThemeData get theme => Theme.of(context);
 }
 
+/// A member of the plist `a11y` of [node], or null.
+Object? a11yOf(WireNode node, String name) {
+  final plist = node.props['a11y'];
+  if (plist is! List) return null;
+  for (var i = 0; i + 1 < plist.length; i += 2) {
+    if (plist[i] case Kw(name: final n) when n == name) return plist[i + 1];
+  }
+  return null;
+}
+
 /// A datum as the text a person reads.
 String display(Object? v) => switch (v) {
   null => '',
@@ -142,13 +151,18 @@ class NodeWidget extends StatefulWidget {
 
 class _NodeWidgetState extends State<NodeWidget> {
   UiStore? _store;
+  HeldDrag? _held;
 
   void _changed() => setState(() {});
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final store = UiScope.of(context).store;
+    final UiScope(:store, :held) = UiScope.of(context);
+    if (!identical(held, _held)) {
+      _held?.gone(widget.handle, context);
+      _held = held?..built(widget.handle, context);
+    }
     if (!identical(store, _store)) {
       _store?.of(widget.handle).removeListener(_changed);
       _store = store..of(widget.handle).addListener(_changed);
@@ -157,6 +171,7 @@ class _NodeWidgetState extends State<NodeWidget> {
 
   @override
   void dispose() {
+    _held?.gone(widget.handle, context);
     _store?.of(widget.handle).removeListener(_changed);
     super.dispose();
   }

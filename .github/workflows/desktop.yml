@@ -24,6 +24,11 @@ on:
         type: choice
         options: [both, macos, linux]
         default: both
+      film:
+        description: Which test is filmed
+        type: choice
+        options: [demo, drag]
+        default: demo
 
 permissions:
   contents: read
@@ -41,6 +46,7 @@ env:
   FLUTTER_SUPPRESS_ANALYTICS: "true"
   DART_SUPPRESS_ANALYTICS: "true"
   UI_FLUTTER_LIVE: "1"
+  UI_FLUTTER_FILM_OF: ${{ inputs.film }}
 
 jobs:
   linux:

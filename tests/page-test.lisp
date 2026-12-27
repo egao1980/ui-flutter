@@ -274,6 +274,54 @@ there."
          "the run filed it, and the page shows that")
      (save-screenshot page (page-name page "dropped")))))
 
+(defun press (page key code number &key ctrl text)
+  "Press and release the key of PAGE's keyboard that is KEY and CODE in the DOM, NUMBER its
+virtual-key code, with TEXT what it types."
+  (flet ((event (type key code number modifiers &rest more)
+           (browser:cdp-call (page-browser page) "Input.dispatchKeyEvent"
+                             (list* :type type :key key :code code
+                                    :windows-virtual-key-code number
+                                    :modifiers modifiers more))))
+    (let ((modifiers (if ctrl 2 0)))
+      (when ctrl (event "rawKeyDown" "Control" "ControlLeft" 17 2))
+      (if text
+          (event "keyDown" key code number modifiers :text text)
+          (event "rawKeyDown" key code number modifiers))
+      (event "keyUp" key code number modifiers)
+      (when ctrl (event "keyUp" "Control" "ControlLeft" 17 0)))))
+
+(defun page-says (page words)
+  "True once an element of PAGE has a label that begins with WORDS. What can be adjusted has its
+words in the label, not in the text."
+  (page-until page
+              (lambda ()
+                (page-js page (format nil "[...document.querySelectorAll('flt-semantics-host [aria-label]')]
+  .some(e => e.getAttribute('aria-label').startsWith(~S))" words)))
+              :timeout 10))
+
+(deftest a-file-is-filed-with-the-keyboard-alone
+  (for-each-browser
+   :selection
+   (lambda (page)
+     (let ((run (page-run page)))
+       (ok (page-until page (lambda () (page-attached-p page))))
+       (ok (enable-semantics page))
+       (ok (page-shows page "nothing filed"))
+       ;; The first stop of the page is the first file.
+       (press page "Tab" "Tab" 9)
+       (press page "x" "KeyX" 88 :ctrl t)
+       (ok (page-says page "Holding a.txt. On Archive.") "the page says what is held, and where")
+       (save-screenshot page (page-name page "held"))
+       (press page "Escape" "Escape" 27)
+       (ok (page-shows page "Let go of a.txt."))
+       (ok (null (getf (ui:ui-model run) :filed)) "Escape files nothing")
+       (press page "x" "KeyX" 88 :ctrl t)
+       (ok (page-says page "Holding a.txt.") "the focus was back on the file")
+       (press page "Enter" "Enter" 13 :text (string #\Return))
+       (ok (page-shows page "a.txt was put down on Archive."))
+       (ok (equal '("a" "archive") (getf (ui:ui-model run) :filed)) "the run filed it")
+       (ok (null (page-errors page)))))))
+
 (defparameter *page-token* "s3cret-of-the-page-test")
 
 (deftest a-run-that-asks-for-a-token

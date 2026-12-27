@@ -5,6 +5,7 @@ export 'src/assets.dart' show loadAsset, maxAssetBytes, assetTimeout;
 export 'src/builders.dart' show standardBuilders, formFields;
 export 'src/catalog.dart';
 export 'src/closed_words.dart';
+export 'src/held_drag.dart' show HeldDrag, DropPlace;
 export 'src/node.dart';
 export 'src/service_widgets.dart';
 export 'src/services.dart';

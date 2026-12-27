@@ -1,5 +1,6 @@
 /// Drag and drop between the nodes of one view: a node with `drag` is picked
-/// up, a node with `on-drop` takes it.
+/// up, a node with `on-drop` takes it. By pointer here; without one it is
+/// `held_drag.dart`.
 library;
 
 import 'package:flutter/gestures.dart';
@@ -9,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ui_wire/ui_wire.dart';
 
+import 'held_drag.dart';
 import 'node.dart';
 import 'store.dart';
 
@@ -27,15 +29,36 @@ Widget dragAndDrop(NodeContext c, Widget child) {
   if (c.handles('drop') && c.widgetNameOf(c.node) != 'window') {
     child = _DropTarget(c, child: child);
   }
-  if (c.flag('drag') && c.store.usable(c.node, 'drag')) {
+  if (_draggable(c, c.node)) {
     child = _source(c, child);
+    // The focus of an option is its row's, around it.
+    if (c.scope.held case final held? when c.widgetNameOf(c.node) != 'option') {
+      child = DragKeys(held, c.node, child: child);
+    }
   }
   return child;
 }
 
+bool _draggable(NodeContext c, WireNode n) =>
+    n.props['drag'] != null && c.store.usable(n, 'drag');
+
+/// [child], the row of the node [row] in the list of [c], with the keys that
+/// pick the row up while it can be dragged.
+Widget rowKeys(NodeContext c, WireNode row, Widget child) => ListenableBuilder(
+  key: ValueKey<int>(row.handle),
+  listenable: c.store.of(row.handle),
+  builder: (context, _) => switch (c.scope.held) {
+    final held? when _draggable(c, row) => DragKeys(held, row, child: child),
+    _ => child,
+  },
+);
+
 Widget _source(NodeContext c, Widget child) {
   final data = _Dragged(c.store, c.node);
-  final feedback = _Feedback(_nameOf(c.node), Theme.of(c.context));
+  final feedback = _Feedback(
+    nameOfNode(c.node, inside: true) ?? '…',
+    Theme.of(c.context),
+  );
   // Each takes the pointers of its kind.
   return _HeldDrag(
     data: data,
@@ -87,15 +110,6 @@ class _HeldDrag extends LongPressDraggable<_Dragged> {
         };
 }
 
-/// What a node shows of itself, for the picture beside the pointer.
-String _nameOf(WireNode n) {
-  for (final prop in const ['label', 'title', 'string', 'text', 'alt']) {
-    final v = n.props[prop];
-    if (v is String && v.isNotEmpty) return v;
-  }
-  return '…';
-}
-
 class _Feedback extends StatelessWidget {
   const _Feedback(this.text, this.theme);
   final String text;
@@ -137,7 +151,74 @@ class _DropTarget extends StatefulWidget {
 class _DropTargetState extends State<_DropTarget> {
   _Landing? _landing;
 
+  /// Where a node held without a pointer would land, when that is here.
+  Rect? _heldMark;
+  HeldDrag? _held;
+
   NodeContext get c => widget.c;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final held = UiScope.of(context).held;
+    if (identical(held, _held)) return;
+    _held?.removeListener(_follow);
+    _held = held?..addListener(_follow);
+    _follow();
+  }
+
+  @override
+  void dispose() {
+    _held?.removeListener(_follow);
+    super.dispose();
+  }
+
+  /// Puts the mark where the place is once the frame is laid out.
+  void _follow() {
+    if (_held?.place?.target != c.node.handle && _heldMark == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final mark = _markOfHeld();
+      if (mark != _heldMark) setState(() => _heldMark = mark);
+    });
+  }
+
+  Rect? _markOfHeld() {
+    final place = _held?.place;
+    if (place == null || place.target != c.node.handle) return null;
+    final own = context.findRenderObject()! as RenderBox;
+    if (place.child == null) return Offset.zero & own.size;
+    for (final (node, box) in _children()) {
+      if (node.handle != place.child) continue;
+      return _mark(
+        place.position,
+        box.localToGlobal(Offset.zero, ancestor: own) & box.size,
+      );
+    }
+    return null;
+  }
+
+  bool get _horizontal =>
+      const {'horizontal', 'row'}.contains(c.keyword('direction'));
+
+  /// The mark of [position] at a child that is at [rect].
+  Rect _mark(String position, Rect rect) => switch (position) {
+    'before' when _horizontal => Rect.fromLTWH(
+      rect.left,
+      rect.top,
+      2,
+      rect.height,
+    ),
+    'before' => Rect.fromLTWH(rect.left, rect.top, rect.width, 2),
+    'after' when _horizontal => Rect.fromLTWH(
+      rect.right - 2,
+      rect.top,
+      2,
+      rect.height,
+    ),
+    'after' => Rect.fromLTWH(rect.left, rect.bottom - 2, rect.width, 2),
+    _ => rect,
+  };
 
   bool _takes(Object? data) =>
       data is _Dragged &&
@@ -171,34 +252,19 @@ class _DropTargetState extends State<_DropTarget> {
   /// before and after it, as in ui-backend-webview.
   _Landing _at(Offset global) {
     final own = context.findRenderObject()! as RenderBox;
-    final horizontal = const {
-      'horizontal',
-      'row',
-    }.contains(c.keyword('direction'));
     for (final (node, box) in _children()) {
       final at = box.globalToLocal(global);
       if (!box.size.contains(at)) continue;
       final rect = box.localToGlobal(Offset.zero, ancestor: own) & box.size;
-      final part = horizontal
+      final part = _horizontal
           ? at.dx / box.size.width
           : at.dy / box.size.height;
-      final (position, mark) = switch (part) {
-        < 0.25 when horizontal => (
-          'before',
-          Rect.fromLTWH(rect.left, rect.top, 2, rect.height),
-        ),
-        < 0.25 => ('before', Rect.fromLTWH(rect.left, rect.top, rect.width, 2)),
-        > 0.75 when horizontal => (
-          'after',
-          Rect.fromLTWH(rect.right - 2, rect.top, 2, rect.height),
-        ),
-        > 0.75 => (
-          'after',
-          Rect.fromLTWH(rect.left, rect.bottom - 2, rect.width, 2),
-        ),
-        _ => ('on', rect),
+      final position = switch (part) {
+        < 0.25 => 'before',
+        > 0.75 => 'after',
+        _ => 'on',
       };
-      return (position: position, child: node, mark: mark);
+      return (position: position, child: node, mark: _mark(position, rect));
     }
     return (position: 'on', child: null, mark: Offset.zero & own.size);
   }
@@ -216,7 +282,7 @@ class _DropTargetState extends State<_DropTarget> {
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.primary;
-    final landing = _landing;
+    final mark = _landing?.mark ?? _heldMark;
     return DragTarget<Object>(
       onWillAcceptWithDetails: (details) => _takes(details.data),
       onMove: (details) {
@@ -231,11 +297,18 @@ class _DropTargetState extends State<_DropTarget> {
       },
       builder: (context, _, _) => Stack(
         children: [
-          widget.child,
-          if (landing != null)
+          NotificationListener<ScrollNotification>(
+            onNotification: (_) {
+              _follow();
+              return false;
+            },
+            child: widget.child,
+          ),
+          if (mark != null)
             Positioned.fromRect(
-              rect: landing.mark,
+              rect: mark,
               child: IgnorePointer(
+                key: const ValueKey('drop-mark'),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     border: Border.all(color: color, width: 2),

@@ -163,15 +163,52 @@ and the output."
                            (ok (eql 1 (ui:ui-model run))
                                "a click of the paired view reached the run")))))))))))
 
-(defun film-mark (name)
+(defun film-mark (film name)
   "Tell whoever films the screen: the file NAME appears in the directory UI_FLUTTER_FILM, with
-the time in seconds of the Unix epoch."
+the time in seconds of the Unix epoch. One FILM is made in a run, \"demo\" unless
+UI_FLUTTER_FILM_OF names another."
   (let ((directory (uiop:getenvp "UI_FLUTTER_FILM")))
-    (when directory
+    (when (and directory (equal film (or (uiop:getenvp "UI_FLUTTER_FILM_OF") "demo")))
       (with-open-file (stream (merge-pathnames name (uiop:ensure-directory-pathname directory))
                               :direction :output :if-exists :supersede)
         (format stream "~D~%" (- (get-universal-time)
                                  (encode-universal-time 0 0 0 1 1 1970 0)))))))
+
+(deftest pictures-and-drags-in-the-shell
+  ;; pictures_and_drag_test.dart: a declared picture, a drag with a mouse, one with the keys.
+  (with-live-shell ()
+    (with-toolchain (dart flutter)
+      (let ((picture (raw-octets (repo-file "app/web/icons/Icon-192.png")))
+            (requests '()))
+        (with-gallery-run (other other-end :counter)
+          (wws:with-wire-listener (pictures other-end
+                                            :app (picture-app picture
+                                                              (lambda (headers)
+                                                                (push headers requests))))
+            (with-gallery-run (vocabulary vocabulary-end :vocabulary
+                                          :assets (list (cons "logo.png"
+                                                              (format nil "http://127.0.0.1:~D/logo.png"
+                                                                      (wws:wire-listener-port pictures)))))
+              (with-gallery-run (selection selection-end :selection)
+                (wws:with-wire-listener (l1 vocabulary-end)
+                  (wws:with-wire-listener (l2 selection-end)
+                    (multiple-value-bind (code output)
+                        (play-on-device
+                         "pictures_and_drag_test.dart"
+                         (list (cons "UI_WIRE_PICTURES_URL" (wws:wire-listener-url l1))
+                               (cons "UI_WIRE_DRAG_URL" (wws:wire-listener-url l2)))
+                         (list other vocabulary selection)
+                         :on-line
+                         (lambda (line)
+                           (cond ((search "DEMO: ready" line) (film-mark "drag" "go"))
+                                 ((search "DEMO: done" line) (film-mark "drag" "done")))))
+                      (live-ok "flutter test integration_test/pictures_and_drag_test.dart"
+                               code output)
+                      (ok (search "All tests passed" output))
+                      (ok (not (search " ~" output)) "and none was skipped"))))
+                (ok (eql 1 (length requests)) "the picture was asked for once")
+                (ok (equal '("a" "archive") (getf (ui:ui-model selection) :filed))
+                    "the last drop, that of the keyboard, reached the run")))))))))
 
 (deftest the-shell-returns-to-a-run-in-the-place-of-another
   ;; demo_recording_test.dart, slow enough to follow: the counter, then its listener stops and
@@ -200,13 +237,13 @@ the time in seconds of the Unix epoch."
                         :on-line (lambda (line)
                                    (cond ((search "DEMO: ready" line)
                                           (serve counter-end)
-                                          (film-mark "go"))
+                                          (film-mark "demo" "go"))
                                          ((search "DEMO: replace the run" line)
                                           (stop)
                                           (sleep 2)
                                           (serve form-end))
                                          ((search "DEMO: done" line)
-                                          (film-mark "done")))))
+                                          (film-mark "demo" "done")))))
                      (live-ok "flutter test integration_test/demo_recording_test.dart"
                               code output)
                      (ok (search "All tests passed" output)))
