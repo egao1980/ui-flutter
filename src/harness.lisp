@@ -234,12 +234,12 @@ object of the answer. An answer that says no: HARNESS-REFUSED."
 
 ;;; ---- The process ----
 
-(defun dart-command (dart)
-  "The command of the Dart harness, with the program DART."
+(defun dart-command (dart arguments)
+  "The command of the Dart harness: the program DART with ARGUMENTS."
   (loop
     (let ((file (file-designated dart)))
       (when file
-        (return (list (uiop:native-namestring file) "run" "ui_wire:conformance_harness"))))
+        (return (cons (uiop:native-namestring file) arguments))))
     (setf dart (restart-case (error 'dart-not-found :name (or dart "dart"))
                  (use-value (other)
                    :report "Use the dart at another path."
@@ -275,17 +275,25 @@ object of the answer. An answer that says no: HARNESS-REFUSED."
         (when handle (process-protocol:kill handle :force t :tree t))
         (uiop:delete-file-if-exists stderr)))))
 
-(defun start-harness-process (&key (dart (find-dart)) command
-                                (directory (system-file "packages/ui_wire/")) (timeout 60))
-  "Start `DART run ui_wire:conformance_harness` in DIRECTORY and return a HARNESS-PROCESS
-once it said ready. COMMAND, a list of a program and its arguments, replaces the command.
+(defun start-harness-process (&key (dart (find-dart)) command directory (timeout 60))
+  "Start the Dart harness and return a HARNESS-PROCESS once it said ready.
 
-No dart: DART-NOT-FOUND, restart USE-VALUE. No ready within TIMEOUT seconds:
-HARNESS-TIMEOUT, restart CONTINUE. The process ends first: HARNESS-PROCESS-DIED. Output that
-is no UTF-8 before it is ready: HARNESS-MALFORMED-LINE. Another protocol: HARNESS-REFUSED.
-However this is left, but by its value, the process is stopped."
-  (let ((process (launch-harness (or command (dart-command dart)) directory))
-        (ready nil))
+It runs in a copy in the user's cache directory (HARNESS-DIRECTORY), as `DART
+bin/conformance_harness.dart`; the files of this system are only read. With a DIRECTORY, a
+package of the caller's, it is `DART run ui_wire:conformance_harness` there, and pub writes
+its files into it. COMMAND, a list of a program and its arguments, replaces the command.
+
+No dart: DART-NOT-FOUND, restart USE-VALUE. No copy: HARNESS-COPY-ERROR. No ready within
+TIMEOUT seconds: HARNESS-TIMEOUT, restart CONTINUE. The process ends first:
+HARNESS-PROCESS-DIED. Output that is no UTF-8 before it is ready: HARNESS-MALFORMED-LINE.
+Another protocol: HARNESS-REFUSED. However this is left, but by its value, the process is
+stopped."
+  (let* ((command (or command
+                      (dart-command dart (if directory
+                                             '("run" "ui_wire:conformance_harness")
+                                             '("bin/conformance_harness.dart")))))
+         (process (launch-harness command (or directory (harness-directory))))
+         (ready nil))
     (unwind-protect (progn (await-ready process timeout)
                       (setf ready t)
                       process)

@@ -22,8 +22,9 @@ Windows and Linux: the build for x86-64."
     (and relative (system-file (concatenate 'string "app/build/" relative)))))
 
 (defun find-shell ()
-  "The shell to start: *SHELL-EXECUTABLE*, else this machine's shell built in app/ (its
-BUILT-SHELL-PATHNAME), else NIL."
+  "The shell to start: *SHELL-EXECUTABLE*, else this machine's shell where flutter build
+--release puts it in app/ (BUILT-SHELL-PATHNAME), else NIL. It looks nowhere else. The published
+package holds no build, so an installed system finds only what the variable names."
   (or *shell-executable*
       (let ((built (built-shell-pathname)))
         (and built (uiop:file-exists-p built)))))
@@ -114,7 +115,10 @@ for."
                              program
                              (uiop:native-namestring (from-the-root file)))
                          arguments))
-              (or program "ui_flutter_shell")))))
+              (or program
+                  (let ((built (built-shell-pathname)))
+                    (and built (uiop:native-namestring built)))
+                  "ui_flutter_shell")))))
 
 (defun another-executable (name &key cause)
   "Signal that NAME is no program. Returns the executable USE-VALUE gave."

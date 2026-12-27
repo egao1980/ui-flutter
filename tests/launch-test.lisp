@@ -274,6 +274,18 @@
     (ok (equal (uiop:file-exists-p (ufl:built-shell-pathname)) (ufl:find-shell))
         "find-shell: the built one when it is there, else nil")))
 
+(deftest no-shell-says-where-it-was-looked-for
+  (let ((ufl:*shell-executable* nil))
+    (if (ufl:find-shell)
+        (skip "this checkout has a built shell")
+        (let* ((condition (handler-case (ufl:launch-shell *url*)
+                            (ufl:shell-not-found (condition) condition)))
+               (report (princ-to-string condition)))
+          (ok (search (uiop:native-namestring (ufl:built-shell-pathname)) report)
+              "the place of this machine's build")
+          (ok (search "*SHELL-EXECUTABLE*" report))
+          (ok (search "published" report) "and that a published package holds none")))))
+
 (deftest a-url-the-shell-does-not-take
   (with-shell-stand-in (command record)
     (dolist (url (list "http://127.0.0.1:7000/ws"

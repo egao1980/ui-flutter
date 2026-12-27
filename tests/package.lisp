@@ -273,6 +273,41 @@ code names the CDN in every build, the build's configuration says to use the loc
     (write-sequence octets out))
   pathname)
 
+(defun call-with-cache-home (function)
+  (let ((home (merge-pathnames (format nil "ui-flutter-cache-~36R/"
+                                       (random (expt 36 10) (make-random-state t)))
+                               (uiop:temporary-directory)))
+        (before (uiop:getenv "XDG_CACHE_HOME")))
+    (ensure-directories-exist home)
+    (setf home (truename home))
+    (unwind-protect
+         (progn (setf (uiop:getenv "XDG_CACHE_HOME") (uiop:native-namestring home))
+           (funcall function home))
+      ;; an empty one is none, by the rule of XDG
+      (setf (uiop:getenv "XDG_CACHE_HOME") (or before ""))
+      (uiop:delete-directory-tree
+       home :validate (lambda (directory)
+                        (uiop:subpathp directory (truename (uiop:temporary-directory))))
+       :if-does-not-exist :ignore))))
+
+(defmacro with-cache-home ((home) &body body)
+  "BODY with XDG_CACHE_HOME naming HOME, a new empty directory that is removed at the end."
+  `(call-with-cache-home (lambda (,home) (declare (ignorable ,home)) ,@body)))
+
+(defun directory-files (directory)
+  "(name . octets) of every file under DIRECTORY, names relative to it, sorted."
+  (let ((files '()))
+    (labels ((walk (directory prefix)
+               (dolist (file (uiop:directory-files directory))
+                 (push (cons (concatenate 'string prefix (file-namestring file))
+                             (raw-octets file))
+                       files))
+               (dolist (sub (uiop:subdirectories directory))
+                 (walk sub (format nil "~A~A/" prefix
+                                   (first (last (pathname-directory sub))))))))
+      (walk directory ""))
+    (sort files #'string< :key #'car)))
+
 (defun make-small-build (&key (bootstrap *bootstrap-text*) without)
   "A new temporary directory BASE holding web/, a small web build, and secret.txt beside
 it. WITHOUT: names of files left out. Returns the build's directory and BASE."

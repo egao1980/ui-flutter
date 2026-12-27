@@ -11,7 +11,7 @@ Contract: [ui.md, the Flutter view end](https://github.com/egao1980/cl-stack/blo
 | `packages/ui_wire` | Dart, no Flutter | wire values and messages, channels, the view end, the conformance player | see its README |
 | `packages/ui_flutter` | Dart, Flutter | the node store, the catalog, the `UiView` widget | the node classes ui-protocol 0.9.2's gallery uses, checked against sessions recorded in Lisp; see its README |
 | `app/` | Dart, Flutter | the shell: Windows, macOS and Linux desktops, and the web | connects to a run over a WebSocket; what was built and run where: [below](#the-desktop-shells) |
-| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.7.0; see below |
+| `ui-flutter` (ASDF) | Lisp | serving the web shell beside the wire, launching the shell or its page, golden sessions, the conformance harness for the Dart end | 0.8.0; see below |
 
 ## Secrets
 
@@ -34,7 +34,7 @@ The files are generated. After a change of ui-protocol or ui-wire, write them ag
 
 ### The conformance harness
 
-`dart run ui_wire:conformance_harness` is the Dart view end as a process, so ui-wire's player in Lisp can test it:
+`packages/ui_wire/bin/conformance_harness.dart` is the Dart view end as a process, so ui-wire's player in Lisp can test it:
 
 ```lisp
 (ui-flutter:with-harness-process (process)
@@ -45,6 +45,8 @@ The files are generated. After a change of ui-protocol or ui-wire, write them ag
 `setup` is the script's `setup` member; without it the view is a plain one. One process serves any number of harnesses, one after the other: `make` and `close` release the view of before and close its channels, which then read `:eof` after what was sent. Only one thread at a time may receive from its channels or wait for an answer.
 
 `dart` is looked for under `ui-flutter:*flutter-root*` (initially `FLUTTER_ROOT`), then on `PATH`.
+
+The process runs in a copy of its program in the user's cache directory (0.8.0), so an installed package stays as it was installed and may be read-only. `(ui-flutter:harness-directory)` makes the copy, if it is not there and whole, and returns its place: `ui-flutter/VERSION-DIGEST/` under `XDG_CACHE_HOME`, else under `~/.cache/`, on Windows under `cache\` of the local application data. `ui_wire` needs no other package to run, so pub resolves and fetches nothing. Copies of older versions stay; delete them when you like. `:directory` runs `dart run ui_wire:conformance_harness` in a package of your own instead, and pub writes into that one.
 
 The two sides exchange JSON objects, one per line, in UTF-8. Each has exactly one of the members `wire` and `ctl`:
 
@@ -68,7 +70,7 @@ The process ends with code 0 when its standard input does.
 (ui-flutter:stop-shell *shell*)
 ```
 
-It starts `*shell-executable*`, or this machine's shell built in `app/` (`flutter build windows`, `macos` or `linux`), whose place `(ui-flutter:built-shell-pathname)` names. The token is written to the shell's standard input and is kept nowhere: not in the command, the URL, the `shell` object or a condition. `:token` is a string of one line or a function of no arguments that returns one. A string is an argument of the call, so a backtrace shows it in the frames of `launch-shell` and its caller. A function is called once, when the shell is there to read, and keeps the token out of every frame's arguments. A token with a line end is refused, and a shell that does not read its token within `:token-timeout` seconds (10) is killed: `shell-token-timeout`.
+It starts `*shell-executable*`, or this machine's shell built in `app/` (`flutter build windows`, `macos` or `linux`), whose place `(ui-flutter:built-shell-pathname)` names. It looks nowhere else, and the published package holds no build: with the installed package, build the shell in a checkout and set `*shell-executable*` to it. `shell-not-found` says where it looked. The token is written to the shell's standard input and is kept nowhere: not in the command, the URL, the `shell` object or a condition. `:token` is a string of one line or a function of no arguments that returns one. A string is an argument of the call, so a backtrace shows it in the frames of `launch-shell` and its caller. A function is called once, when the shell is there to read, and keeps the token out of every frame's arguments. A token with a line end is refused, and a shell that does not read its token within `:token-timeout` seconds (10) is killed: `shell-token-timeout`.
 
 The URL of a shell, and of a page below, is checked before anything starts (`shell-url-error`, restart `use-value`). It needs a host. A query, a fragment or user info is refused, since a credential could end up there by mistake. So is every character a command line would quote or expand: blanks, control characters, quotes, backslashes, `&`, `|`, `^`, `<`, `>`, a `%` that does not begin a two-digit escape, and anything that is not ASCII. Give a host in another script in its `xn--` form.
 
@@ -148,8 +150,9 @@ A text in a script the built-in font does not cover makes Flutter ask `fonts.gst
 
 The live tests open the desktop shell's window, so they run only with `UI_FLUTTER_LIVE=1`, after `flutter build` in `app/`: `launch-shell` on a run that asks for a token; clicks, a form, a typed pairing code and the code of a link that waits for Connect (`live_run_test.dart`); and a shell that returns by itself when another run takes the port (`demo_recording_test.dart`).
 
-### Not built
+### Not built, and not in the package
 
+- A built shell. `find-shell` finds one only in a checkout where it was built.
 - Android (`launch-shell :target :android` signals `shell-target-not-built`).
 - A stored credential: what a pairing gives is kept in memory only, and a shell that was closed pairs again. The platform's own store needs a plugin.
 - `wss` from the listener's own server.
