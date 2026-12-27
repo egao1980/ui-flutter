@@ -1,4 +1,4 @@
-# Copied from egao1980/ui-wire 0.11.0, tests/conformance/, commit 643ba8823ff9073f7754fdd02c8364795a5f41da.
+# Copied from egao1980/ui-wire 0.12.0, tests/conformance/, commit 3281e121e9e50c688474b1eee4cc4fd655cbce5a.
 # sha256  path (LF line ends). The Lisp side holds these against the installed ui-wire.
 65358d521ffecd3f0638f105377adea5418f4923b5fb042de43e42f2ddb7a1b3  protocol.json
 bb7cedeb00e547f61cd2fe3b5356426626944e6abd6ce7b3e31a41437af567bf  values.json
@@ -22,6 +22,7 @@ bee7939c7eea1d913aece731a6402b0b642a94ffccfd71d0c9aa81f2a1be6e50  view/refused-v
 f121f82d104a57346b5faf1613268c2120053e6d3e791785574ec1abfccdb44e  view/reports.json
 364059ddf554cfefd9ef87a0b7d6fdcc6efcb823df90e17b11dbd283f5ab2b8d  view/return-expired.json
 849c4047a3ec8186940d67570d46b869a90e6750f5c27fd335ab1680f51088a5  view/return-replay.json
+5efbdf0fdff07f888a40e0a95648e88fb1441b6927db19891bb60d3ac51c2ad5  view/return-report.json
 48cdab3f5c01f25e9c37434567ecf643c26fdbd6add71f240f161354c048ca12  view/return-revoked.json
 39cc67c4eb8ca321c2284e14e5f143aed4db64946f642b2bdea9091fdfded51c  view/session-expired.json
 cb286ec1bc38f8ff1adad35fe0694ac2f91bac3aa514501e7a4dc83bb6174036  view/session-revoked.json

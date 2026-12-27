@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:ui_wire/ui_wire.dart';
 
+import 'constrained.dart';
 import 'drag.dart';
 import 'held_drag.dart';
 import 'services.dart';
@@ -22,6 +23,7 @@ class UiScope extends InheritedWidget {
     required this.builders,
     this.services = ViewServices.platform,
     this.held,
+    this.layouts,
     required super.child,
   });
 
@@ -36,6 +38,9 @@ class UiScope extends InheritedWidget {
   /// The drag without a pointer of this view; null when it has none.
   final HeldDrag? held;
 
+  /// Says the sizes of `constrained` containers; null when nobody does.
+  final LayoutReports? layouts;
+
   static UiScope of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<UiScope>()!;
 
@@ -44,7 +49,8 @@ class UiScope extends InheritedWidget {
       old.store != store ||
       old.builders != builders ||
       old.services != services ||
-      old.held != held;
+      old.held != held ||
+      old.layouts != layouts;
 }
 
 /// What a builder reads and does.
@@ -196,7 +202,7 @@ class _NodeWidgetState extends State<NodeWidget> {
       // A prop of a shape the builder does not expect: nothing throws.
       built = UnknownNode(node.nodeClass);
     }
-    return _common(c, built);
+    return measured(c, _common(c, built));
   }
 }
 
@@ -232,6 +238,8 @@ class _Busy extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Stack(
     alignment: Alignment.center,
+    // The node keeps the size it is given.
+    fit: StackFit.passthrough,
     children: [
       child,
       const IgnorePointer(

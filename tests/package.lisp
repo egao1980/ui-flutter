@@ -79,7 +79,7 @@ order of the members of their objects."
 (defparameter *view-scripts*
   '("away-outbox" "connecting-drop" "end" "fire-ack" "gap-resync" "held-set" "hello"
     "link-detached" "new-run" "no-echo" "refused-version" "reports" "return-replay"
-    "tree-then-ops" "unknown-message"
+    "return-report" "tree-then-ops" "unknown-message"
     ;; wire 1.1
     "credential-unasked" "hello-minor" "pairing" "pairing-no-credential" "pairing-once"
     "pairing-refused" "return-expired" "return-revoked" "session-expired" "session-revoked")

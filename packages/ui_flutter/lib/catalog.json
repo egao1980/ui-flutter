@@ -5,7 +5,6 @@
   "common-events": {"drop": {"gesture": "drag-and-drop"}},
   "degrade": {"with-children": "stack", "leaf": "placeholder"},
   "degraded": {
-    "ui-layout:constrained": "stack",
     "ui-protocol:drawing-view": "placeholder",
     "ui-protocol:status-bar": "stack",
     "ui-protocol:tray": "nothing"
@@ -16,6 +15,7 @@
   },
   "classes": {
     "ui-protocol:window": {"widget": "window", "role": "window", "props": ["title"], "ignored": ["width", "height", "min-width", "min-height", "resizable"], "events": {"close": {"gesture": "close-control"}, "resize": {"gesture": "surface-resize"}, "focus": {"gesture": "application-focus"}}},
+    "ui-layout:constrained": {"widget": "constrained", "role": "group", "props": ["direction", "gap"], "ignored": ["constraints"]},
     "ui-protocol:stack": {"widget": "stack", "role": "group", "props": ["direction", "gap"]},
     "ui-protocol:grid": {"widget": "grid", "role": "group", "props": ["columns", "gap"]},
     "ui-protocol:card": {"widget": "card", "role": "group", "props": ["title", "footer"]},

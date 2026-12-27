@@ -26,6 +26,10 @@ view.fire(['window', 'name'], 'change', ['Ada']);
 
 `capabilities: {'catalog': [...]}` names the classes the view knows, so the run tells the ancestors of the others (`WireNode.isA`). `drop(source, target, payload)` fires a drop that names the dragged node. On a channel of 1.0 or 1.1 the keys of 1.2 are neither sent nor read.
 
+`setFact`, `setFacts` (several in one message) and `note` send at once when connected. Every return says the last value of each fact and the last state of each note again, after the first frame and before the events that waited. The first `restoration` of the run on a channel leaves the view's notes alone, a later one replaces what was said again. The view keeps 1024 facts and 1024 notes for this: beyond that a withdrawn fact goes first, then the one reported longest ago.
+
+`takeLayout`, `placeOf` and `saysPlaces` hold where a run of 1.3 puts the children of a `constrained` container. This library speaks 1.2, so nothing calls the first yet.
+
 ## Platforms
 
 Everything but `src/ws_io.dart` is free of `dart:io`; `ws.dart` picks the transport with a conditional import. The browser transport is written against `dart:js_interop` only, so it compiles to JavaScript and to WebAssembly.

@@ -1,10 +1,10 @@
 (defsystem "ui-flutter"
-  :version "0.11.0"
+  :version "0.12.0"
   :author "Nikolai Matiushev"
   :license "MIT"
   :description "A Flutter view end for ui-protocol over ui-wire: the Lisp side (the conformance harness for the Dart end, launching the shell, serving the web shell beside the wire)."
   :homepage "https://github.com/egao1980/ui-flutter"
-  :depends-on ((:version "ui-wire" "0.11.0")
+  :depends-on ((:version "ui-wire" "0.12.0")
                "ui-wire/conformance"
                "ui-wire/ws"
                (:version "json-protocol" "0.17.0")
@@ -33,7 +33,7 @@
 ;;; in a fresh image of this Lisp: they are data here, never loaded.
 (defsystem "ui-flutter/tests"
   :depends-on ("ui-flutter"
-               (:version "ui-wire" "0.11.0")
+               (:version "ui-wire" "0.12.0")
                "ui-wire/conformance"
                "ui-wire/ws"
                (:version "ui-protocol" "0.14.0")
